@@ -110,6 +110,11 @@ const reasons: Record<string, string> = {
     "Hub 接口或聊天数据库版本不匹配，请核验后端版本和数据目录。",
   RUNTIME_SESSION_MISMATCH: "会话与当前 Runtime 或目录不匹配。",
   MODEL_CONFIG_MISSING: "模型配置缺失。",
+  HARNESS_CONFIG_INVALID: "无法识别本机 Harness 版本，请检查本地安装。",
+  ACTION_NOT_PENDING: "操作授权已失效或已处理，请重新查看操作状态。",
+  ACTION_TARGET_EXISTS: "目标文件已存在，未覆盖原文件。",
+  ACTION_TARGET_INVALID: "项目或目标不符合当前授权，请核对工作区和路径。",
+  ACTION_EXECUTION_FAILED: "操作失败，请核对本机状态。",
   MODEL_AUTH_FAILED: "DeepSeek 鉴权失败，请检查本机系统环境变量 DEEPSEEK。",
   MODEL_RATE_LIMITED: "DeepSeek 额度或请求频率受到限制。",
   MODEL_REQUEST_FAILED: "DeepSeek 请求失败，请检查本机模型配置和上游服务。",
@@ -140,7 +145,7 @@ const reasons: Record<string, string> = {
   MEMORY_PREVIEW_INVALID: "当前预览无法核验，请重新预览后再确认。",
   MEMORY_RESTORE_CONFLICT: "恢复条件已变化，请先核对最新版本及证据。",
   MEMORY_RETRACTED: "该内容已撤回，无法继续使用。",
-  HUB_BUSY: "本机未完成请求已达上限，请先处理或核验现有请求。",
+  HUB_BUSY: "本机正在处理其他任务或更新，请核对状态后再试。",
 };
 export async function hubFetch<T>(
   context: HubRequestContext,

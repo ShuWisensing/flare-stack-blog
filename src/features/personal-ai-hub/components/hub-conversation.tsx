@@ -119,12 +119,117 @@ function SavedCitation({
   );
 }
 
+const actionKinds = {
+  open_project: "打开项目文件夹",
+  open_text: "打开文本文件",
+  create_note: "创建笔记",
+  calculator: "打开计算器",
+};
+const actionStates = {
+  none: "本轮没有电脑操作",
+  expired: "提议已过期",
+  executing: "正在执行操作",
+  executed: "操作已执行",
+  denied: "操作已拒绝",
+  failed: "操作未完成，请核对本机状态",
+};
+
+function ComputerActionCard({ turnId }: { turnId: string }) {
+  const cache = useQueryClient();
+  const key = ["hub-v2", "computer-action", turnId];
+  const deciding = useRef(false);
+  const status = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      unwrapHubResult(await Api.getComputerActionFn({ data: { id: turnId } })),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: ({ state }) =>
+      !state.error && state.data?.state === "executing" ? 1500 : false,
+  });
+  const decision = useMutation({
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (input: { nonce: string; approve: boolean }) =>
+      unwrapHubResult(
+        await Api.decideComputerActionFn({
+          data: { id: turnId, decision: input },
+        }),
+      ),
+    onSuccess: (data) => {
+      cache.setQueryData(key, data);
+    },
+    onError: () => void status.refetch(),
+  });
+  if (status.error)
+    return (
+      <HubErrorNotice
+        error={status.error}
+        retry={() => void status.refetch()}
+      />
+    );
+  const action = status.data;
+  if (!action) return <p role="status">正在读取本轮操作…</p>;
+  if (action.state !== "pending")
+    return (
+      <>
+        <p role="status">{actionStates[action.state]}</p>
+        {action.state === "failed" && <HubErrorNotice error={decision.error} />}
+      </>
+    );
+  const proposal = action.proposal;
+  const decide = (approve: boolean) => {
+    if (deciding.current || status.isFetching) return;
+    deciding.current = true;
+    decision.mutate({ nonce: proposal.nonce, approve });
+  };
+  const locked = status.isFetching || !decision.isIdle;
+  return (
+    <section className="hub-detail-scroll" aria-label="本机操作确认">
+      <strong>电脑操作提议：{actionKinds[proposal.kind]}</strong>
+      <p>项目</p>
+      <pre>{proposal.workspace}</pre>
+      {"path" in proposal && (
+        <>
+          <p>路径</p>
+          <pre>{proposal.path}</pre>
+        </>
+      )}
+      {"content" in proposal && (
+        <>
+          <p>正文</p>
+          <pre>{proposal.content}</pre>
+        </>
+      )}
+      <div className="hub-row">
+        <button type="button" disabled={locked} onClick={() => decide(false)}>
+          拒绝
+        </button>
+        <button
+          type="button"
+          className="hub-primary"
+          disabled={locked}
+          onClick={() => decide(true)}
+        >
+          仅执行这一次
+        </button>
+      </div>
+      <HubErrorNotice
+        error={decision.error}
+        retry={() => void status.refetch()}
+      />
+    </section>
+  );
+}
+
 function MessageDetails({
   message,
   onNode,
+  allowAction,
 }: {
   message: HubMessage;
   onNode?: (id: string) => void;
+  allowAction: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const cited = message.citations.filter((item) => item.used_in_answer).length;
@@ -179,22 +284,35 @@ function MessageDetails({
                   {effortLabel(details.data.settings.reasoning_effort)}
                 </p>
               )}
-              {details.data.tool_summary.map((item, index) => (
-                <p key={String(item.type) + index}>
-                  {item.type === "runtime"
-                    ? "执行器"
-                    : typeof item.type === "string"
-                      ? item.type
-                      : "原生活动"}
-                  {typeof item.runtime === "string" ? `：${item.runtime}` : ""}
-                  {typeof item.model === "string" ? ` · ${item.model}` : ""}
-                  {typeof item.reasoning_effort === "string"
-                    ? ` · 思考 ${effortLabel(item.reasoning_effort)}`
-                    : ""}
-                  {typeof item.query === "string" ? `：${item.query}` : ""}
-                  {typeof item.status === "string" ? ` · ${item.status}` : ""}
-                </p>
-              ))}
+              {allowAction &&
+                details.data.tool_summary.some(
+                  (item) => item.type === "computer_action",
+                ) && <ComputerActionCard turnId={message.turn_id} />}
+              {details.data.tool_summary
+                .filter((item) => item.type !== "computer_action")
+                .map((item, index) => (
+                  <p key={String(item.type) + index}>
+                    {item.type === "runtime"
+                      ? "执行器"
+                      : typeof item.type === "string"
+                        ? item.type
+                        : "原生活动"}
+                    {typeof item.runtime === "string"
+                      ? `：${item.runtime}`
+                      : ""}
+                    {typeof item.model === "string" ? ` · ${item.model}` : ""}
+                    {item.runtime === "deepseek" &&
+                      typeof item.input_tokens === "number" &&
+                      typeof item.output_tokens === "number" &&
+                      typeof item.total_tokens === "number" &&
+                      ` · 输入 ${item.input_tokens} · 输出 ${item.output_tokens} · 合计 ${item.total_tokens} tokens`}
+                    {typeof item.reasoning_effort === "string"
+                      ? ` · 思考 ${effortLabel(item.reasoning_effort)}`
+                      : ""}
+                    {typeof item.query === "string" ? `：${item.query}` : ""}
+                    {typeof item.status === "string" ? ` · ${item.status}` : ""}
+                  </p>
+                ))}
               <details>
                 <summary>诊断数据</summary>
                 <pre>
@@ -233,8 +351,13 @@ export function HubConversationView({
 }) {
   const cache = useQueryClient();
   const [question, setQuestion] = useState("");
+  const [computerUse, setComputerUse] = useState(false);
+  const [actionTurn, setActionTurn] = useState<string>();
   const [collecting, setCollecting] = useState(false);
   const saved = chat.last_settings;
+  const legacy = chat.runtime === "opencode";
+  const selected = chat.runtime;
+  const agent = selected === "codex" || selected === "deepseek";
   const [model, setModel] = useState(
     saved?.model_id ?? chat.preferred_model_id,
   );
@@ -297,7 +420,7 @@ export function HubConversationView({
   });
   const runtime = useQuery({
     queryKey: ["hub-v2", "runtimes", chat.workspace_id],
-    enabled: chat.runtime !== "wiki",
+    enabled: agent,
     retry: false,
     queryFn: async () =>
       unwrapHubResult(
@@ -325,16 +448,16 @@ export function HubConversationView({
   const models = useQuery({
     queryKey: ["hub-v2", "models", chat.runtime, chat.workspace_id],
     enabled:
-      chat.runtime !== "wiki" &&
+      agent &&
       (modelMenu ||
         (chat.runtime === "codex" &&
           (model !== null || reasoningEffort !== null))),
     retry: false,
     queryFn: async () => {
-      if (chat.runtime === "wiki") throw new Error("Wiki 不使用原生模型目录");
+      if (!agent) throw new Error("该会话不使用模型目录");
       return unwrapHubResult(
         await Api.getHubModelsFn({
-          data: { runtime: chat.runtime, workspace_id: chat.workspace_id },
+          data: { runtime: selected, workspace_id: chat.workspace_id },
         }),
       );
     },
@@ -342,10 +465,10 @@ export function HubConversationView({
   const check = useMutation({
     retry: false,
     mutationFn: async () => {
-      if (chat.runtime === "wiki") throw new Error("Wiki 不使用原生连接检查");
+      if (!agent) throw new Error("该会话不使用连接检查");
       return unwrapHubResult(
         await Api.checkHubRuntimeFn({
-          data: { runtime: chat.runtime, workspace_id: chat.workspace_id },
+          data: { runtime: selected, workspace_id: chat.workspace_id },
         }),
       );
     },
@@ -384,6 +507,8 @@ export function HubConversationView({
           codexDraft.current = { turnId: result.turn_id, text: input.question };
         }
         setTurnId(result.turn_id);
+        setActionTurn(input.computer_use ? result.turn_id : undefined);
+        setComputerUse(false);
         setQuestion("");
         setUncertain(false);
         pending.current = null;
@@ -429,6 +554,8 @@ export function HubConversationView({
         };
       }
       setTurnId(data.turn_id);
+      setActionTurn(pending.current?.computer_use ? data.turn_id : undefined);
+      setComputerUse(false);
       setUncertain(false);
       setQuestion("");
       pending.current = null;
@@ -516,6 +643,7 @@ export function HubConversationView({
   function resubmitOriginal() {
     const original = pending.current;
     if (
+      legacy ||
       !uncertain ||
       !requestNotFound ||
       !original ||
@@ -531,6 +659,7 @@ export function HubConversationView({
   }
   function submit() {
     if (
+      legacy ||
       submission.current ||
       busy ||
       modelMissing ||
@@ -543,6 +672,9 @@ export function HubConversationView({
     submission.current = true;
     const input: HubTurnInput = {
       client_request_id: crypto.randomUUID(),
+      ...(chat.runtime === "deepseek" && computerUse
+        ? { computer_use: true as const }
+        : {}),
       ...(boundCodex ? { expected_native_revision: revision } : {}),
       question,
       model_id:
@@ -582,14 +714,19 @@ export function HubConversationView({
           保存到知识库
         </button>
       </div>
-      {chat.runtime !== "wiki" && (
+      {legacy && (
+        <div className="hub-runtime-status">
+          opencode 历史只读，不再连接原执行器。
+        </div>
+      )}
+      {agent && (
         <div className="hub-runtime-status">
           <span
             className={`hub-status-dot ${status?.status === "ready" ? "is-ready" : ""}`}
           />
           {chat.runtime === "codex"
             ? "Codex · 当前账号额度 · 项目文件只读"
-            : "opencode · 本机执行 · DeepSeek API"}
+            : "DeepSeek Harness · 电脑操作需逐次确认"}
           <button
             type="button"
             disabled={check.isPending || status?.status === "checking"}
@@ -597,9 +734,11 @@ export function HubConversationView({
           >
             {status?.status === "checking"
               ? "检查中…"
-              : status?.status === "ready"
-                ? "重新检查连接"
-                : "检查连接"}
+              : chat.runtime === "deepseek"
+                ? "检查本机配置"
+                : status?.status === "ready"
+                  ? "重新检查连接"
+                  : "检查连接"}
           </button>
           {status?.error && <span role="alert">{status.error.message}</span>}
           <HubErrorNotice error={check.error ?? runtime.error} />
@@ -635,7 +774,10 @@ export function HubConversationView({
             error={messages.error}
             retry={() => void messages.refetch()}
           />
-          {items?.length === 0 && (
+          {legacy && items?.length === 0 && (
+            <p className="hub-muted">暂无历史消息</p>
+          )}
+          {!legacy && items?.length === 0 && (
             <div className="hub-chat-empty">
               <BookOpen size={24} />
               <h2>
@@ -646,7 +788,9 @@ export function HubConversationView({
               <p>
                 {chat.runtime === "wiki"
                   ? "可以直接提问，也可以先去资料库浏览。"
-                  : "每个聊天保留独立的原生上下文。"}
+                  : chat.runtime === "deepseek"
+                    ? "仅使用最近三轮纯问答，按设置查询本地知识库。"
+                    : "每个聊天保留独立的原生上下文。"}
               </p>
             </div>
           )}
@@ -661,11 +805,28 @@ export function HubConversationView({
               ) : (
                 <>
                   <HubMarkdown content={message.content_md} />
-                  <MessageDetails message={message} onNode={onNode} />
+                  <MessageDetails
+                    message={message}
+                    onNode={onNode}
+                    allowAction={
+                      chat.runtime === "deepseek" &&
+                      !chat.archived_at &&
+                      !chat.native_read_only &&
+                      message.turn_id !== actionTurn
+                    }
+                  />
                 </>
               )}
             </article>
           ))}
+          {chat.runtime === "deepseek" &&
+            !chat.archived_at &&
+            !chat.native_read_only &&
+            actionTurn &&
+            turn.data?.turn_id === actionTurn &&
+            turn.data.state === "completed" && (
+              <ComputerActionCard key={actionTurn} turnId={actionTurn} />
+            )}
           {state && state !== "completed" && (
             <div
               role="status"
@@ -684,15 +845,18 @@ export function HubConversationView({
                       : turn.data.error_reason}
                 </small>
               )}
-              {state === "unknown" && turnId && (
-                <button
-                  type="button"
-                  disabled={verify.isPending && verify.variables === turnId}
-                  onClick={() => verify.mutate(turnId)}
-                >
-                  核验原任务
-                </button>
-              )}
+              {state === "unknown" &&
+                turnId &&
+                !legacy &&
+                chat.runtime !== "deepseek" && (
+                  <button
+                    type="button"
+                    disabled={verify.isPending && verify.variables === turnId}
+                    onClick={() => verify.mutate(turnId)}
+                  >
+                    核验原任务
+                  </button>
+                )}
             </div>
           )}
           <HubErrorNotice
@@ -705,7 +869,7 @@ export function HubConversationView({
           <div ref={bottom} />
         </div>
       </div>
-      <div className="hub-composer-wrap">
+      <div className="hub-composer-wrap" hidden={legacy}>
         {historyUnavailable &&
           !messages.isPending &&
           !chat.native_read_only && (
@@ -753,6 +917,19 @@ export function HubConversationView({
           </div>
         )}
         <HubErrorNotice error={recover.error ?? send.error} />
+        {chat.runtime === "deepseek" && (
+          <label className="hub-runtime-status">
+            <input
+              type="checkbox"
+              checked={computerUse}
+              disabled={
+                busy || Boolean(chat.archived_at) || chat.native_read_only
+              }
+              onChange={(event) => setComputerUse(event.target.checked)}
+            />
+            本轮允许提出电脑操作
+          </label>
+        )}
         <form
           className="hub-composer"
           onSubmit={(event) => {
@@ -770,6 +947,7 @@ export function HubConversationView({
             value={question}
             maxLength={16000}
             disabled={
+              legacy ||
               busy ||
               Boolean(chat.archived_at) ||
               chat.native_read_only === true
@@ -819,7 +997,9 @@ export function HubConversationView({
                       disabled={busy}
                       onChange={(event) => setKnowledge(event.target.checked)}
                     />
-                    查询知识库后执行
+                    {chat.runtime === "deepseek"
+                      ? "回答前查询知识库"
+                      : "查询知识库后执行"}
                   </label>
                 )}
                 <label>
@@ -964,7 +1144,9 @@ export function HubConversationView({
                     onClick={() => void models.refetch()}
                   >
                     <RefreshCw size={13} />
-                    刷新原生模型目录
+                    {chat.runtime === "deepseek"
+                      ? "刷新模型目录"
+                      : "刷新原生模型目录"}
                   </button>
                 )}
                 <HubErrorNotice error={models.error} />
@@ -988,6 +1170,7 @@ export function HubConversationView({
               className="hub-send"
               aria-label="发送"
               disabled={
+                legacy ||
                 busy ||
                 modelMissing ||
                 historyUnavailable ||

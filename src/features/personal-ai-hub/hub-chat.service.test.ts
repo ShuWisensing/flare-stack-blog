@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { TurnInput } from "./schema/hub-chat.schema";
+import { AgentRuntime, Runtime, TurnInput } from "./schema/hub-chat.schema";
+import { HubLocationSchema } from "./schema/hub-location.schema";
 import {
+  closeCodexWindow,
+  getCodexFrame,
+  pairCodexWindow,
+  sendCodexInput,
+} from "./service/codex-window.service";
+import {
+  checkHubRuntime,
+  decideComputerAction,
+  getComputerAction,
+  getHarnessStatus,
   getHubTurn,
   getWikiGraph,
   listHubMessages,
   submitHubTurn,
+  updateHarness,
 } from "./service/hub-chat.service";
 
 const context = {
@@ -14,7 +26,199 @@ const context = {
   },
 };
 
+describe("管理员单窗代理", () => {
+  const pair = { code: "ABCDEF123456" };
+  const session = "a".repeat(64);
+  const frame = "b".repeat(32);
+  const event = { kind: "click", x: 10, y: 20 } as const;
+  it("固定 POST 地址，配对、单帧、操作和撤销不拼接凭证、不缓存", async () => {
+    const requests: unknown[] = [];
+    const snapshot = { frame, jpeg: "/9j/2Q==", width: 100, height: 50 };
+    const replies = [
+      { session, expires_in: 300 },
+      snapshot,
+      { ok: true },
+      { ok: true },
+    ];
+    const ctx = {
+      ...context,
+      fetch: async (url: unknown, init?: RequestInit) => {
+        requests.push([String(url), init?.method, init?.cache, init?.body]);
+        return Response.json(replies.shift());
+      },
+    };
+    expect((await pairCodexWindow(ctx, pair)).data?.session).toBe(session);
+    expect((await getCodexFrame(ctx, { session })).data).toEqual(snapshot);
+    const input = { session, frame, event };
+    expect((await sendCodexInput(ctx, input)).data?.ok).toBe(true);
+    expect((await closeCodexWindow(ctx, { session })).data?.ok).toBe(true);
+    expect(requests).toEqual(
+      [
+        ["pair", pair],
+        ["frame", { session }],
+        ["input", input],
+        ["close", { session }],
+      ].map(([op, body]) => [
+        "https://hub.test/hub/codex-window/" + op,
+        "POST",
+        "no-store",
+        JSON.stringify(body),
+      ]),
+    );
+  });
+  it("拒绝任意命令、控制字符、非法帧和额外字段，链路异常不重发、不回传内容", async () => {
+    let count = 0;
+    const ctx = {
+      ...context,
+      fetch: async () => {
+        count++;
+        throw new Error(session);
+      },
+    };
+    for (const wrong of [
+      { event: { kind: "command" } },
+      { event: { ...event, x: -1 } },
+      { event: { ...event, y: 1.1 } },
+      { event: { kind: "key", key: "F4" } },
+      { event: { kind: "text", text: "one\ntwo" } },
+      { event: { kind: "text", text: "a".repeat(513) } },
+      { event: { ...event, key: "Enter" } },
+      { frame: "bad" },
+      { command: "unexpected" },
+    ]) {
+      const input = { session, frame, event, ...wrong };
+      expect((await sendCodexInput(ctx, input)).error).toBeTruthy();
+    }
+    expect(
+      (await pairCodexWindow(ctx, { code: "a".repeat(12) })).error,
+    ).toBeTruthy();
+    expect(count).toBe(0);
+    const result = await sendCodexInput(ctx, { session, frame, event });
+    expect(result.error).toBeTruthy();
+    expect(count).toBe(1);
+    expect(JSON.stringify(result)).not.toContain(session);
+  });
+});
+
 describe("Hub V2 proxy contract", () => {
+  it("逐轮操作授权只转发 nonce 和布尔决策，不接受客户端命令", async () => {
+    const id = "turn_" + "a".repeat(32);
+    const nonce = "1".repeat(64);
+    const calls: unknown[] = [];
+    const ctx = {
+      ...context,
+      fetch: async (url: unknown, init?: RequestInit) => {
+        calls.push([String(url), init?.method, init?.body]);
+        return Response.json(
+          init?.method === "POST"
+            ? { state: "denied", proposal: null }
+            : {
+                state: "pending",
+                proposal: { nonce, workspace: "E:/test", kind: "open_project" },
+              },
+        );
+      },
+    };
+    const input = TurnInput.parse({
+      client_request_id: crypto.randomUUID(),
+      question: "打开项目",
+      computer_use: true,
+      model_id: "deepseek-flash",
+      answer_mode: "chat",
+      knowledge: { enabled: false, retrieval_mode: "bm25", rerank_mode: "off" },
+    });
+    expect(input.computer_use).toBe(true);
+    expect((await getComputerAction(ctx, id)).data?.proposal?.nonce).toBe(
+      nonce,
+    );
+    const decision = { nonce, approve: false };
+    expect((await decideComputerAction(ctx, id, decision)).data?.state).toBe(
+      "denied",
+    );
+    const wrong = { ...decision, command: "unexpected" };
+    expect(() => decideComputerAction(ctx, id, wrong)).toThrow();
+    expect(() => getComputerAction(ctx, "..")).toThrow();
+    const path = "https://hub.test/hub/turns/" + id + "/action";
+    expect(calls).toEqual([
+      [path, "GET", undefined],
+      [path, "POST", JSON.stringify(decision)],
+    ]);
+  });
+
+  it("本机 Harness 版本不可识别时保留明确的配置错误", async () => {
+    const response = await getHarnessStatus({
+      ...context,
+      fetch: async () =>
+        Response.json(
+          {
+            error: { reason: "HARNESS_CONFIG_INVALID", layer: "agent_runtime" },
+          },
+          { status: 503 },
+        ),
+    });
+    expect(response.error?.reason).toBe("HARNESS_CONFIG_INVALID");
+    expect(response.error?.message).toContain("版本");
+  });
+
+  it("只向固定的 Harness 更新路径提交空对象，状态读取不触发更新", async () => {
+    const requests: unknown[] = [];
+    const ctx = {
+      ...context,
+      fetch: async (url: unknown, init?: RequestInit) => {
+        requests.push([String(url), init?.method, init?.body]);
+        return Response.json({
+          version: "0.4.0-rc.2",
+          state: init?.method === "POST" ? "checking" : "ready",
+          error_reason: null,
+          private_path: "not for browser",
+        });
+      },
+    };
+    expect((await getHarnessStatus(ctx)).data).toEqual({
+      version: "0.4.0-rc.2",
+      state: "ready",
+      error_reason: null,
+    });
+    expect((await updateHarness(ctx)).data?.state).toBe("checking");
+    expect(requests).toEqual([
+      ["https://hub.test/hub/harness", "GET", undefined],
+      ["https://hub.test/hub/harness/update", "POST", "{}"],
+    ]);
+  });
+
+  it("DeepSeek 可检查，旧 opencode 仅保留历史筛选和原链接", async () => {
+    const runtime = AgentRuntime.parse("deepseek");
+    expect(AgentRuntime.safeParse("opencode").success).toBe(false);
+    expect(Runtime.parse("opencode")).toBe("opencode");
+    for (const value of ["deepseek", "opencode"]) {
+      expect(HubLocationSchema.parse({ runtime: value }).runtime).toBe(value);
+    }
+    const result = await checkHubRuntime(
+      {
+        ...context,
+        fetch: async (url, init) => {
+          expect(String(url)).toBe(
+            "https://hub.test/hub/runtimes/deepseek/checks?workspace_id=project",
+          );
+          expect(init?.method).toBe("POST");
+          return Response.json({
+            runtime: "deepseek",
+            check_id: "check",
+            runtime_status: {
+              status: "checking",
+              check_id: "check",
+              checked_at: null,
+              expires_at: null,
+            },
+          });
+        },
+      },
+      runtime,
+      "project",
+    );
+    expect(result.data?.runtime).toBe("deepseek");
+  });
+
   it("从消息首页透传原生版本，冲突时提示核对草稿", async () => {
     const revision = "a".repeat(64);
     const ctx = {
@@ -60,12 +264,16 @@ describe("Hub V2 proxy contract", () => {
   });
 
   it.each([
+    ["ACTION_NOT_PENDING", 409, "失效"],
+    ["ACTION_TARGET_EXISTS", 409, "已存在"],
+    ["ACTION_TARGET_INVALID", 422, "项目"],
+    ["ACTION_EXECUTION_FAILED", 503, "本机"],
     ["MEMORY_VERSION_CONFLICT", 409, "版本"],
     ["MEMORY_PREVIEW_EXPIRED", 410, "过期"],
     ["MEMORY_PREVIEW_INVALID", 409, "预览"],
     ["MEMORY_RESTORE_CONFLICT", 409, "恢复"],
     ["MEMORY_RETRACTED", 410, "撤回"],
-  ] as const)("保留知识操作的 %s 并只显示本地提示", async (reason, status, hint) => {
+  ] as const)("保留 %s 并只显示本地提示", async (reason, status, hint) => {
     const result = await getHubTurn(
       {
         ...context,

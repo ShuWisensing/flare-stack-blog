@@ -68,7 +68,7 @@ export const createHubConversationFn = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       workspace_id: S.Id,
-      runtime: S.Runtime,
+      runtime: S.NewRuntime,
       title: z.string().trim().min(1).max(120),
       model_id: z.string().max(128).nullable(),
     }),
@@ -127,6 +127,18 @@ export const getHubTurnDetailsFn = createServerFn({ method: "GET" })
   .middleware([adminMiddleware])
   .inputValidator(z.object({ id: S.Id }))
   .handler(({ context, data }) => Hub.getHubTurnDetails(context, data.id));
+export const getComputerActionFn = createServerFn({ method: "GET" })
+  .middleware([adminMiddleware])
+  .inputValidator(z.strictObject({ id: S.ActionTurnId }))
+  .handler(({ context, data }) => Hub.getComputerAction(context, data.id));
+export const decideComputerActionFn = createServerFn({ method: "POST" })
+  .middleware([adminMiddleware])
+  .inputValidator(
+    z.strictObject({ id: S.ActionTurnId, decision: S.ActionDecision }),
+  )
+  .handler(({ context, data }) =>
+    Hub.decideComputerAction(context, data.id, data.decision),
+  );
 export const getHubCitationFn = createServerFn({ method: "GET" })
   .middleware([adminMiddleware])
   .inputValidator(
@@ -141,6 +153,13 @@ export const getHubRuntimesFn = createServerFn({ method: "GET" })
   .handler(({ context, data }) =>
     Hub.getHubRuntimes(context, data.workspace_id),
   );
+export const getHarnessStatusFn = createServerFn({ method: "GET" })
+  .middleware([adminMiddleware])
+  .handler(({ context }) => Hub.getHarnessStatus(context));
+export const updateHarnessFn = createServerFn({ method: "POST" })
+  .middleware([adminMiddleware])
+  .inputValidator(z.strictObject({}))
+  .handler(({ context }) => Hub.updateHarness(context));
 export const checkHubRuntimeFn = createServerFn({ method: "POST" })
   .middleware([adminMiddleware])
   .inputValidator(RuntimeInput)

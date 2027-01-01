@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createElement, useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   listHubWorkspacesFn: vi.fn(),
@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   submitHubTurnFn: vi.fn(),
   getHubTurnFn: vi.fn(),
   getHubRuntimesFn: vi.fn(),
+  getHarnessStatusFn: vi.fn(),
+  updateHarnessFn: vi.fn(),
   getHubModelsFn: vi.fn(),
   listHubRootsFn: vi.fn(),
   createHubWorkspaceFn: vi.fn(),
@@ -28,10 +30,19 @@ const api = vi.hoisted(() => ({
   renameHubWorkspaceFn: vi.fn(),
   checkHubRuntimeFn: vi.fn(),
   getHubTurnDetailsFn: vi.fn(),
+  getComputerActionFn: vi.fn(),
+  decideComputerActionFn: vi.fn(),
   getHubCitationFn: vi.fn(),
   getHubRequestFn: vi.fn(),
 }));
 vi.mock("./api/hub-chat.admin.api", () => api);
+const windowApi = vi.hoisted(() => ({
+  pairCodexWindowFn: vi.fn(),
+  getCodexFrameFn: vi.fn(),
+  sendCodexInputFn: vi.fn(),
+  closeCodexWindowFn: vi.fn(),
+}));
+vi.mock("./api/codex-window.admin.api", () => windowApi);
 const nativeApi = vi.hoisted(() => ({
   discoverNativeProjectsFn: vi.fn(),
   registerNativeProjectFn: vi.fn(),
@@ -48,6 +59,12 @@ import { HubApp, type HubLocation } from "./components/hub-app";
 import { HubConversationView } from "./components/hub-conversation";
 
 const ok = (data: unknown) => ({ data, error: null });
+
+beforeEach(() => {
+  api.getHarnessStatusFn.mockResolvedValue(
+    ok({ version: "0.4.0-rc.2", state: "ready", error_reason: null }),
+  );
+});
 
 it("closes the project picker after registering a discovered native project", async () => {
   nativeApi.listNativeCodexFn.mockResolvedValue(
@@ -110,6 +127,164 @@ it("closes the project picker after registering a discovered native project", as
   client.clear();
 });
 
+it("独立 Codex 窗口仅配对后取图，输入消费单帧，隐藏停刷，退出撤销", async () => {
+  api.listHubWorkspacesFn.mockResolvedValue(
+    ok({ items: [], next_cursor: null }),
+  );
+  const session = "a".repeat(64);
+  const frame = "b".repeat(32);
+  windowApi.pairCodexWindowFn.mockResolvedValue(
+    ok({ session, expires_in: 300 }),
+  );
+  windowApi.getCodexFrameFn.mockResolvedValue(
+    ok({ frame, width: 1000, height: 500, jpeg: "/9j/2Q==" }),
+  );
+  windowApi.sendCodexInputFn.mockResolvedValue({
+    data: null,
+    error: { reason: "CODEX_WINDOW_STALE" },
+  });
+  windowApi.closeCodexWindowFn.mockResolvedValue(ok({ ok: true }));
+  const drawImage = vi.fn();
+  const paint = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  const originalShow = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        reportVisible = (isIntersecting) => notify([{ isIntersecting }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  let reportVisible!: (visible: boolean) => void;
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ width: 1000, height: 500, close: vi.fn() })),
+  );
+  const client = new QueryClient();
+  try {
+    render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(HubApp, {
+          mode: "agent",
+          location: { view: "chat", scope: "knowledge" },
+          navigate: vi.fn(),
+        }),
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Codex 窗口" }));
+    const code = await screen.findByLabelText("一次性配对码");
+    expect(windowApi.getCodexFrameFn).not.toHaveBeenCalled();
+    fireEvent.change(code, { target: { value: "ABCDEF123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "配对" }));
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(1));
+    expect(windowApi.pairCodexWindowFn).toHaveBeenCalledWith({
+      data: { code: "ABCDEF123456" },
+    });
+    expect(windowApi.getCodexFrameFn).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { session } }),
+    );
+    const image = screen.getByLabelText("Codex 窗口画面");
+    image.getBoundingClientRect = () => new DOMRect(10, 20, 500, 250);
+    fireEvent.click(image, { clientX: 30, clientY: 60 });
+    fireEvent.click(image, { clientX: 30, clientY: 60 });
+    await screen.findByText(/画面已失效/);
+    expect(windowApi.sendCodexInputFn).toHaveBeenCalledTimes(1);
+    expect(windowApi.sendCodexInputFn).toHaveBeenCalledWith({
+      data: { session, frame, event: { kind: "click", x: 40, y: 80 } },
+    });
+    expect(windowApi.getCodexFrameFn).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "刷新画面" }));
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(2));
+    const auto = screen.getByRole("checkbox", {
+      name: /自动刷新/,
+    }) as HTMLInputElement;
+    fireEvent.click(auto);
+    expect(auto.checked).toBe(true);
+    visibility.mockReturnValue("hidden");
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(auto.checked).toBe(false));
+    expect(windowApi.getCodexFrameFn).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent.click(screen.getByRole("button", { name: "刷新画面" }));
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(3));
+    windowApi.sendCodexInputFn.mockImplementationOnce(async () => {
+      reportVisible(false);
+      return ok({ ok: true });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect((image as HTMLCanvasElement).width).toBe(0));
+    expect(windowApi.getCodexFrameFn).toHaveBeenCalledTimes(3);
+    expect(sessionStorage.length).toBe(0);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state),
+      ),
+    ).not.toContain(session);
+    fireEvent.click(screen.getByRole("button", { name: "关闭窗口连接" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(windowApi.closeCodexWindowFn).toHaveBeenCalledWith({
+      data: { session },
+    });
+    expect(windowApi.closeCodexWindowFn).toHaveBeenCalledTimes(1);
+  } finally {
+    visibility.mockRestore();
+    HTMLDialogElement.prototype.showModal = originalShow;
+    paint.mockRestore();
+    vi.unstubAllGlobals();
+    client.clear();
+  }
+});
+
+it("一键更新只提交一次，更新期间禁止重复点击，完成后显示新版本", async () => {
+  api.listHubWorkspacesFn.mockResolvedValue(
+    ok({ items: [], next_cursor: null }),
+  );
+  api.updateHarnessFn.mockResolvedValue(
+    ok({ version: "0.4.0-rc.2", state: "updating", error_reason: null }),
+  );
+  const client = new QueryClient();
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubApp, {
+        mode: "agent",
+        location: { view: "chat", scope: "knowledge" },
+        navigate: vi.fn(),
+      }),
+    ),
+  );
+  await screen.findByText(/0.4.0-rc.2/);
+  api.getHarnessStatusFn.mockResolvedValue(
+    ok({ version: "0.4.0", state: "updated", error_reason: null }),
+  );
+  const update = screen.getByRole("button", { name: "一键更新 Harness" });
+  fireEvent.click(update);
+  await screen.findByText(/正在更新/);
+  expect(update.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(update);
+  await screen.findByText(/0\.4\.0 · 已更新/, {}, { timeout: 5000 });
+  expect(api.updateHarnessFn).toHaveBeenCalledExactlyOnceWith({ data: {} });
+  expect(update.hasAttribute("disabled")).toBe(false);
+  client.clear();
+});
+
 it("switching tools selects a separate conversation directory", async () => {
   nativeApi.listNativeCodexFn.mockResolvedValue(
     ok({
@@ -165,11 +340,20 @@ it("switching tools selects a separate conversation directory", async () => {
     return createElement(HubApp, { mode: "agent", location, navigate });
   }
   render(createElement(QueryClientProvider, { client }, createElement(App)));
+  await screen.findByText("deepseek 对话");
+  expect(nativeApi.listNativeCodexFn).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("新对话执行器"), {
+    target: { value: "codex" },
+  });
   await screen.findByText("codex 对话");
   fireEvent.change(screen.getByLabelText("新对话执行器"), {
     target: { value: "opencode" },
   });
   await screen.findByText("opencode 对话");
+  expect(
+    screen.getByRole("button", { name: "新对话" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(screen.queryByRole("button", { name: "开始新对话" })).toBeNull();
   expect(screen.queryByText("codex 对话")).toBeNull();
   expect(nativeApi.listNativeCodexFn).toHaveBeenCalledWith({
     data: {
@@ -342,6 +526,179 @@ it("同一会话切换活动轮次时只核验新任务，不采用旧轮次的�
     }),
   );
   expect(api.submitHubTurnFn).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it("旧 opencode 只显示本机历史，不能连接、核验或发消息", async () => {
+  ready();
+  api.getHubTurnFn.mockResolvedValue(ok({ turn_id: "old", state: "unknown" }));
+  const client = new QueryClient();
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubConversationView, {
+        chat: {
+          id: "old",
+          workspace_id: "w",
+          runtime: "opencode",
+          title: "原记录",
+          preferred_model_id: "deepseek-flash",
+          archived_at: null,
+          updated_at: "now",
+          active_turn: {
+            id: "old",
+            state: "unknown",
+            client_request_id: "rid",
+          },
+        },
+      }),
+    ),
+  );
+  await screen.findByText("回答 old");
+  expect(screen.queryByRole("button", { name: "核验原任务" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "发送消息" })).toBeNull();
+  expect(api.getHubRuntimesFn).not.toHaveBeenCalled();
+  expect(api.getHubModelsFn).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it.each([
+  true,
+  false,
+])("仅在明确选择后回应本轮完整的电脑操作提议，approve=%s", async (approve) => {
+  const id = "turn_" + "a".repeat(32);
+  const nonce = "b".repeat(64);
+  const content = "<b>第一行</b>\n第二行";
+  api.listHubMessagesFn.mockResolvedValue(
+    ok({ items: [], next_before_seq: null }),
+  );
+  api.getHubRuntimesFn.mockResolvedValue(ok({ items: [] }));
+  api.submitHubTurnFn.mockResolvedValue(ok({ turn_id: id, state: "queued" }));
+  api.getHubTurnFn.mockResolvedValue(ok({ turn_id: id, state: "completed" }));
+  api.getComputerActionFn.mockResolvedValue(
+    ok({
+      state: "pending",
+      proposal: {
+        nonce,
+        kind: "create_note",
+        workspace: "E:/project",
+        path: "note.md",
+        content,
+      },
+    }),
+  );
+  api.decideComputerActionFn.mockResolvedValue(
+    ok({ state: approve ? "executed" : "denied", proposal: null }),
+  );
+  const client = new QueryClient();
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubConversationView, {
+        chat: {
+          id: "current",
+          workspace_id: "w",
+          runtime: "deepseek",
+          title: "新对话",
+          preferred_model_id: "deepseek-flash",
+          archived_at: null,
+          updated_at: "now",
+        },
+      }),
+    ),
+  );
+  const toggle = screen.getByRole("checkbox", {
+    name: "本轮允许提出电脑操作",
+  }) as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  const send = () => {
+    fireEvent.change(screen.getByRole("textbox", { name: "发送消息" }), {
+      target: { value: "创建笔记" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  };
+  send();
+  const action = await screen.findByRole("button", {
+    name: approve ? "仅执行这一次" : "拒绝",
+  });
+  expect(api.submitHubTurnFn.mock.calls[0][0].data.input.computer_use).toBe(
+    true,
+  );
+  expect(api.getComputerActionFn).toHaveBeenCalledWith({ data: { id } });
+  expect(toggle.checked).toBe(false);
+  expect(screen.getByText("E:/project")).toBeTruthy();
+  expect(screen.getByText("note.md")).toBeTruthy();
+  expect(screen.getByText(/<b>第一行/).textContent).toBe(content);
+  expect(api.decideComputerActionFn).not.toHaveBeenCalled();
+  fireEvent.click(action);
+  fireEvent.click(action);
+  await screen.findByText(approve ? "操作已执行" : "操作已拒绝");
+  expect(api.decideComputerActionFn).toHaveBeenCalledExactlyOnceWith({
+    data: { id, decision: { nonce, approve } },
+  });
+  send();
+  await waitFor(() => expect(api.submitHubTurnFn).toHaveBeenCalledTimes(2));
+  expect(api.submitHubTurnFn.mock.calls[1][0].data.input).not.toHaveProperty(
+    "computer_use",
+  );
+  client.clear();
+});
+
+it("展开 DeepSeek 详情后才读取用量和历史操作状态，不为过期提议授权", async () => {
+  ready();
+  api.getHubRuntimesFn.mockResolvedValue(ok({ items: [] }));
+  api.getComputerActionFn.mockResolvedValue(
+    ok({ state: "expired", proposal: null }),
+  );
+  api.getHubTurnDetailsFn.mockResolvedValue(
+    ok({
+      timings: { total_ms: 800 },
+      settings: {},
+      recall_items: [],
+      tool_summary: [
+        {
+          type: "runtime",
+          runtime: "deepseek",
+          input_tokens: 75,
+          output_tokens: 4,
+          total_tokens: 79,
+        },
+        { type: "computer_action" },
+      ],
+    }),
+  );
+  const client = new QueryClient();
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubConversationView, {
+        chat: {
+          id: "current",
+          workspace_id: "w",
+          runtime: "deepseek",
+          title: "新对话",
+          preferred_model_id: "deepseek-flash",
+          archived_at: null,
+          updated_at: "now",
+        },
+      }),
+    ),
+  );
+  const summary = await screen.findByText("活动与详情");
+  expect(api.getHubTurnDetailsFn).not.toHaveBeenCalled();
+  expect(api.getComputerActionFn).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  await screen.findByText(/输入 75 · 输出 4 · 合计 79 tokens/);
+  await screen.findByText("提议已过期");
+  expect(api.getComputerActionFn).toHaveBeenCalledExactlyOnceWith({
+    data: { id: "old-current" },
+  });
+  expect(screen.queryByRole("button", { name: "仅执行这一次" })).toBeNull();
+  expect(api.decideComputerActionFn).not.toHaveBeenCalled();
   client.clear();
 });
 

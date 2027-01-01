@@ -8,7 +8,7 @@ export const HubLocationSchema = z
     workspace: z.string().min(1).max(200).optional(),
     chat: z.string().min(1).max(200).optional(),
     node: z.string().min(1).max(200).optional(),
-    runtime: z.enum(["codex", "opencode"]).optional(),
+    runtime: z.enum(["codex", "deepseek", "opencode"]).optional(),
   })
   .refine(
     (value) => value.view !== "reader" || Boolean(value.node),

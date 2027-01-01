@@ -91,7 +91,7 @@ export const Candidate = z.object({
       origin: z
         .object({
           role: z.enum(["user", "assistant"]),
-          runtime: z.enum(["wiki", "codex", "opencode"]),
+          runtime: z.enum(["wiki", "codex", "deepseek", "opencode"]),
           conversation_id: z.string(),
           message_id: z.string(),
           workspace_id: z.string(),

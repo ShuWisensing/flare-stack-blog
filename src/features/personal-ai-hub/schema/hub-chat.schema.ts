@@ -2,12 +2,25 @@ import { z } from "zod";
 import { CodexRuntimeStatusSchema } from "./personal-ai-hub.schema";
 
 export const Id = z.string().min(1).max(200);
-export const Runtime = z.enum(["wiki", "codex", "opencode"]);
+export const Runtime = z.enum(["wiki", "codex", "deepseek", "opencode"]);
+export const NewRuntime = Runtime.exclude(["opencode"]);
 export const WorkspaceDirectoryInput = z.object({
   path: z.string().trim().min(1).max(4096),
   name: z.string().trim().min(1).max(80),
 });
-export const AgentRuntime = z.enum(["codex", "opencode"]);
+export const AgentRuntime = NewRuntime.exclude(["wiki"]);
+export const HarnessStatus = z.object({
+  version: z.string().min(1).max(128),
+  state: z.enum([
+    "ready",
+    "checking",
+    "updating",
+    "current",
+    "updated",
+    "failed",
+  ]),
+  error_reason: z.string().min(1).max(128).nullable(),
+});
 export const Scope = z.enum(["knowledge", "evidence"]);
 export const TurnState = z.enum([
   "queued",
@@ -82,6 +95,7 @@ export const NativeRevision = z.string().regex(/^[0-9a-f]{64}$/);
 export const TurnInput = z.object({
   client_request_id: z.string().uuid(),
   expected_native_revision: NativeRevision.optional(),
+  computer_use: z.literal(true).optional(),
   question: z
     .string()
     .min(1)
@@ -106,6 +120,38 @@ export const Turn = z.object({
   error_reason: z.string().nullable(),
   updated_at: z.string(),
 });
+export const ActionTurnId = z.string().regex(/^turn_[0-9a-f]{32}$/);
+const nonce = z.string().regex(/^[0-9a-f]{64}$/);
+const target = { nonce, workspace: z.string().min(1) };
+const path = z.string().min(1);
+export const ActionDecision = z.strictObject({ nonce, approve: z.boolean() });
+export const ComputerAction = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("pending"),
+    proposal: z.discriminatedUnion("kind", [
+      z.strictObject({ ...target, kind: z.literal("open_project") }),
+      z.strictObject({ ...target, kind: z.literal("calculator") }),
+      z.strictObject({ ...target, kind: z.literal("open_text"), path }),
+      z.strictObject({
+        ...target,
+        kind: z.literal("create_note"),
+        path,
+        content: z.string(),
+      }),
+    ]),
+  }),
+  z.strictObject({
+    state: z.enum([
+      "none",
+      "expired",
+      "executed",
+      "denied",
+      "failed",
+      "executing",
+    ]),
+    proposal: z.null(),
+  }),
+]);
 export const Details = z.object({
   turn_id: Id,
   settings: z.record(z.string(), z.json()),

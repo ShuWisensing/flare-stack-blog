@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Folder,
   MessageSquare,
+  Monitor,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
@@ -51,6 +52,7 @@ const NativeProjectPicker = lazy(() =>
     default: module.NativeProjectPicker,
   })),
 );
+const CodexWindow = lazy(() => import("./codex-window"));
 
 export type HubLocation = {
   view: "chat" | "graph" | "sources" | "reader" | "review";
@@ -58,7 +60,7 @@ export type HubLocation = {
   workspace?: string;
   chat?: string;
   node?: string;
-  runtime?: "codex" | "opencode";
+  runtime?: "codex" | "deepseek" | "opencode";
 };
 export type HubNavigation = (location: HubLocation) => void;
 
@@ -294,10 +296,17 @@ function ArchivedChats({
               <button
                 type="button"
                 disabled={mutation.isPending}
-                aria-label={`恢复 ${chat.title}`}
-                onClick={() => mutation.mutate(chat.id)}
+                aria-label={`${runtime === "opencode" ? "查看" : "恢复"} ${chat.title}`}
+                onClick={() => {
+                  if (runtime !== "opencode") {
+                    mutation.mutate(chat.id);
+                    return;
+                  }
+                  restore(chat);
+                  close();
+                }}
               >
-                恢复
+                {runtime === "opencode" ? "查看" : "恢复"}
               </button>
             </div>
           ))}
@@ -542,6 +551,81 @@ function ConversationActions({
   );
 }
 
+const harnessStatus = {
+  ready: "本机已就绪",
+  checking: "正在检查版本",
+  updating: "正在更新",
+  current: "已是最新版本",
+  updated: "已更新",
+  failed: "更新失败",
+};
+const harnessKey = ["hub-v2", "harness"] as const;
+const harnessErrors = new Map([
+  ["HARNESS_REGISTRY_FAILED", "无法查询官方版本"],
+  ["HARNESS_VERSION_INVALID", "版本号不合法"],
+  ["HARNESS_INSTALL_FAILED", "安装未完成"],
+  ["HARNESS_VERIFY_FAILED", "新版本校验失败"],
+  ["HARNESS_ACTIVATION_FAILED", "启用新版本失败"],
+]);
+
+function HarnessUpdate() {
+  const cache = useQueryClient();
+  const status = useQuery({
+    queryKey: harnessKey,
+    queryFn: async () => unwrapHubResult(await Api.getHarnessStatusFn()),
+    retry: false,
+    refetchInterval: ({ state }) =>
+      !state.error &&
+      (state.data?.state === "checking" || state.data?.state === "updating")
+        ? 1500
+        : false,
+  });
+  const update = useMutation({
+    retry: false,
+    onMutate: () => cache.cancelQueries({ queryKey: harnessKey }),
+    mutationFn: async () =>
+      unwrapHubResult(await Api.updateHarnessFn({ data: {} })),
+    onSuccess: (data) => {
+      cache.setQueryData(harnessKey, data);
+    },
+    onError: () => void status.refetch(),
+  });
+  const info = status.data;
+  const busy =
+    update.isPending ||
+    info?.state === "checking" ||
+    info?.state === "updating";
+  return (
+    <section aria-label="DeepSeek Harness 更新">
+      <p className="hub-muted" role="status">
+        {info && !status.error && (
+          <>
+            Harness {info.version} · {harnessStatus[info.state]}
+          </>
+        )}
+        {info?.state === "failed" && info.error_reason && (
+          <span>
+            （{harnessErrors.get(info.error_reason) ?? info.error_reason}）
+          </span>
+        )}
+      </p>
+      <button
+        className="hub-native-open"
+        type="button"
+        disabled={!info || status.isError || busy}
+        onClick={() => update.mutate()}
+      >
+        一键更新 Harness
+      </button>
+      <HubErrorNotice
+        error={status.error}
+        retry={() => void status.refetch()}
+      />
+      <HubErrorNotice error={update.error} />
+    </section>
+  );
+}
+
 export function HubApp({
   mode,
   location,
@@ -555,11 +639,13 @@ export function HubApp({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [windowOpen, setWindowOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [nativePicker, setNativePicker] = useState(false);
   const [nativeArchived, setNativeArchived] = useState(false);
   const [collectionSettings, setCollectionSettings] = useState(false);
-  const [runtime, setRuntime] = useState<"codex" | "opencode">("codex");
+  const [runtime, setRuntime] =
+    useState<NonNullable<HubLocation["runtime"]>>("deepseek");
   const workspaces = useInfiniteQuery({
     queryKey: ["hub-v2", "workspaces", mode],
     initialPageParam: undefined as string | undefined,
@@ -596,13 +682,13 @@ export function HubApp({
     mode === "wiki"
       ? "wiki"
       : (location.runtime ??
-        (chat?.runtime === "codex" || chat?.runtime === "opencode"
-          ? chat.runtime
-          : runtime));
+        (chat && chat.runtime !== "wiki" ? chat.runtime : runtime));
+  const legacy = selectedRuntime === "opencode";
   const create = useMutation({
     retry: false,
     mutationFn: async () => {
       if (!currentWorkspace?.available) throw new Error("请先选择可用的工作区");
+      if (legacy) throw new Error("opencode 历史只读，请切换到其他执行器。");
       return unwrapHubResult(
         await Api.createHubConversationFn({
           data: {
@@ -643,6 +729,11 @@ export function HubApp({
       chat.runtime !== selectedRuntime);
   return (
     <div className="hub-app" data-sidebar-hidden={sidebarHidden}>
+      {mode === "agent" && windowOpen && (
+        <Suspense>
+          <CodexWindow onClose={() => setWindowOpen(false)} />
+        </Suspense>
+      )}
       {sidebarOpen && (
         <button
           className="hub-sidebar-scrim"
@@ -672,7 +763,7 @@ export function HubApp({
         <button
           type="button"
           className="hub-new-chat"
-          disabled={!currentWorkspace?.available || create.isPending}
+          disabled={legacy || !currentWorkspace?.available || create.isPending}
           onClick={() => create.mutate()}
         >
           <Plus size={17} />
@@ -703,6 +794,17 @@ export function HubApp({
           </nav>
         )}
         <div className="hub-sidebar-scroll">
+          {mode === "agent" && (
+            <button
+              type="button"
+              className="hub-native-open"
+              onClick={() => setWindowOpen(true)}
+            >
+              <Monitor size={16} />
+              Codex 窗口
+            </button>
+          )}
+          {selectedRuntime === "deepseek" && <HarnessUpdate />}
           {mode === "agent" &&
             selectedRuntime === "codex" &&
             currentWorkspace && (
@@ -790,7 +892,11 @@ export function HubApp({
           <Archive size={13} />
           已归档聊天
         </button>
-        <p className="hub-storage-note">聊天在本机保存 · 原生记录同步</p>
+        <p className="hub-storage-note">
+          {selectedRuntime === "codex"
+            ? "聊天在本机保存 · 原生记录同步"
+            : "聊天在本机保存"}
+        </p>
       </aside>
       <main className="hub-main">
         <header className="hub-header">
@@ -841,9 +947,9 @@ export function HubApp({
                 aria-label="新对话执行器"
                 value={selectedRuntime}
                 onChange={(event) => {
-                  const nextRuntime = event.target.value as
-                    | "codex"
-                    | "opencode";
+                  const nextRuntime = event.target.value as NonNullable<
+                    HubLocation["runtime"]
+                  >;
                   setRuntime(nextRuntime);
                   navigate({
                     ...location,
@@ -853,12 +959,13 @@ export function HubApp({
                   });
                 }}
               >
+                <option value="deepseek">DeepSeek Harness</option>
                 <option value="codex">Codex</option>
-                <option value="opencode">opencode</option>
+                <option value="opencode">opencode 历史（只读）</option>
               </select>
             </label>
           )}
-          {chat && location.view === "chat" && (
+          {chat && chat.runtime !== "opencode" && location.view === "chat" && (
             <ConversationActions
               key={chat.id}
               chat={chat}
@@ -892,6 +999,14 @@ export function HubApp({
             chat={chat}
             onNode={mode === "wiki" ? openNode : undefined}
           />
+        ) : legacy ? (
+          <div className="hub-welcome">
+            <h2>opencode 历史记录</h2>
+            <p>
+              请从侧栏查看已保存的对话。新对话请切换到 DeepSeek Harness 或
+              Codex。
+            </p>
+          </div>
         ) : (
           <div className="hub-welcome">
             <span className="hub-welcome-icon">
@@ -903,7 +1018,7 @@ export function HubApp({
             <p>
               {mode === "wiki"
                 ? "查找资料、追问概念，或沿着知识图谱继续探索。"
-                : "选择本机项目，浏览原生记录或用 Codex、opencode 开始聊天。"}
+                : "选择项目后使用 DeepSeek Harness 问答，或切换到 Codex 浏览和续聊原生记录。"}
             </p>
             <button
               type="button"

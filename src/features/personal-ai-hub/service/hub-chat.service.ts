@@ -75,7 +75,7 @@ export const listHubConversations = (
   workspace_id: string,
   cursor?: string,
   include_archived = false,
-  runtime?: "wiki" | "codex" | "opencode",
+  runtime?: z.infer<typeof S.Runtime>,
 ) =>
   get(
     ctx,
@@ -90,7 +90,7 @@ export const createHubConversation = (
   ctx: HubRequestContext,
   input: {
     workspace_id: string;
-    runtime: "wiki" | "codex" | "opencode";
+    runtime: z.infer<typeof S.NewRuntime>;
     title: string;
     model_id: string | null;
   },
@@ -167,6 +167,21 @@ export const getHubRequest = (
   );
 export const getHubTurnDetails = (ctx: HubRequestContext, turn_id: string) =>
   get(ctx, `/hub/turns/${id(turn_id)}/details`, S.Details);
+const actionPath = (turnId: string) =>
+  `/hub/turns/${S.ActionTurnId.parse(turnId)}/action`;
+export const getComputerAction = (ctx: HubRequestContext, turnId: string) =>
+  get(ctx, actionPath(turnId), S.ComputerAction);
+export const decideComputerAction = (
+  ctx: HubRequestContext,
+  turnId: string,
+  decision: z.infer<typeof S.ActionDecision>,
+) =>
+  write(
+    ctx,
+    actionPath(turnId),
+    S.ComputerAction,
+    S.ActionDecision.parse(decision),
+  );
 export const getHubCitation = (
   ctx: HubRequestContext,
   message_id: string,
@@ -175,9 +190,13 @@ export const getHubCitation = (
   get(ctx, `/hub/messages/${id(message_id)}/citations/${ordinal}`, S.Citation);
 export const getHubRuntimes = (ctx: HubRequestContext, workspace_id: string) =>
   get(ctx, "/hub/runtimes" + query({ workspace_id }), S.Runtimes);
+export const getHarnessStatus = (ctx: HubRequestContext) =>
+  get(ctx, "/hub/harness", S.HarnessStatus);
+export const updateHarness = (ctx: HubRequestContext) =>
+  write(ctx, "/hub/harness/update", S.HarnessStatus, {});
 export const checkHubRuntime = (
   ctx: HubRequestContext,
-  runtime: "codex" | "opencode",
+  runtime: z.infer<typeof S.AgentRuntime>,
   workspace_id: string,
 ) =>
   write(
@@ -188,7 +207,7 @@ export const checkHubRuntime = (
   );
 export const getHubModels = (
   ctx: HubRequestContext,
-  runtime: "codex" | "opencode",
+  runtime: z.infer<typeof S.AgentRuntime>,
   workspace_id: string,
 ) =>
   get(
