@@ -82,7 +82,21 @@ export const cacheMiddleware = createMiddleware(async (c, next) => {
   const cache = (caches as unknown as { default: Cache }).default;
 
   const cachedResponse = await cache.match(c.req.raw);
-  if (cachedResponse) return cachedResponse;
+  if (cachedResponse) {
+    // 边缘命中可能延长浏览器缓存，导致旧 HTML 引用已下线的脚本。304 可没有 Content-Type。
+    const headers = cachedResponse.headers;
+    if (
+      headers.get("CDN-Cache-Control") ===
+        CACHE_CONTROL.public["CDN-Cache-Control"] &&
+      (cachedResponse.status === 304 ||
+        headers.get("Content-Type")?.startsWith("text/html"))
+    ) {
+      const page = new Response(cachedResponse.body, cachedResponse);
+      page.headers.set("Cache-Control", CACHE_CONTROL.public["Cache-Control"]);
+      return page;
+    }
+    return cachedResponse;
+  }
 
   await next();
 
