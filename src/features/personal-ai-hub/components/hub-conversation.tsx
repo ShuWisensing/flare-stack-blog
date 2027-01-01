@@ -263,6 +263,7 @@ export function HubConversationView({
   const submission = useRef(false);
   const mounted = useRef(true);
   const pending = useRef<HubTurnInput | null>(null);
+  const codexDraft = useRef<{ turnId: string; text: string } | null>(null);
   const stream = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -371,7 +372,7 @@ export function HubConversationView({
       unwrapHubResult(
         await Api.submitHubTurnFn({ data: { id: chat.id, input } }),
       ),
-    onSuccess: (result) => {
+    onSuccess: (result, input) => {
       void cache.invalidateQueries({
         queryKey: ["hub-v2", "messages", chat.id],
       });
@@ -379,6 +380,9 @@ export function HubConversationView({
         queryKey: ["hub-v2", "conversation", chat.id],
       });
       if (mounted.current) {
+        if (input.expected_native_revision) {
+          codexDraft.current = { turnId: result.turn_id, text: input.question };
+        }
         setTurnId(result.turn_id);
         setQuestion("");
         setUncertain(false);
@@ -392,6 +396,11 @@ export function HubConversationView({
       const rejected =
         status === 401 || status === 422 || status === 409 || status === 404;
       if (rejected) sessionStorage.removeItem("hub-request:" + chat.id);
+      if ("reason" in error && error.reason === "NATIVE_BASELINE_CHANGED") {
+        void cache.invalidateQueries({
+          queryKey: ["hub-v2", "messages", chat.id],
+        });
+      }
       if (mounted.current) setUncertain(!rejected);
     },
     onSettled: () => {
@@ -413,6 +422,12 @@ export function HubConversationView({
     },
     onSuccess: (data) => {
       if (!mounted.current) return;
+      if (pending.current?.expected_native_revision) {
+        codexDraft.current = {
+          turnId: data.turn_id,
+          text: pending.current.question,
+        };
+      }
       setTurnId(data.turn_id);
       setUncertain(false);
       setQuestion("");
@@ -430,6 +445,16 @@ export function HubConversationView({
   }, [chat.id]);
   useEffect(() => {
     if (!turn.data || busyStates.has(turn.data.state)) return;
+    const draft = codexDraft.current;
+    if (draft && draft.turnId === turn.data.turn_id) {
+      if (
+        turn.data.error_reason === "NATIVE_BASELINE_CHANGED" ||
+        turn.data.error_reason === "NATIVE_SESSION_BUSY"
+      ) {
+        setQuestion((current) => (current === "" ? draft.text : current));
+      }
+      codexDraft.current = null;
+    }
     void cache.invalidateQueries({ queryKey: ["hub-v2", "messages", chat.id] });
     void cache.invalidateQueries({
       queryKey: ["hub-v2", "conversation", chat.id],
@@ -451,6 +476,10 @@ export function HubConversationView({
     if (nearBottom.current) bottom.current?.scrollIntoView?.({ block: "end" });
   }, [items?.length, turn.data?.state]);
   const state = turn.data?.state ?? chat.active_turn?.state;
+  const boundCodex =
+    chat.runtime === "codex" && Boolean(chat.native_session_id);
+  const revision = messages.data?.pages[0]?.native_revision;
+  const historyUnavailable = boundCodex && (!revision || messages.isError);
   const busy =
     Boolean(state && busyStates.has(state)) ||
     send.isPending ||
@@ -505,6 +534,8 @@ export function HubConversationView({
       submission.current ||
       busy ||
       modelMissing ||
+      historyUnavailable ||
+      chat.native_read_only ||
       !question.trim() ||
       chat.archived_at
     )
@@ -512,6 +543,7 @@ export function HubConversationView({
     submission.current = true;
     const input: HubTurnInput = {
       client_request_id: crypto.randomUUID(),
+      ...(boundCodex ? { expected_native_revision: revision } : {}),
       question,
       model_id:
         answerMode === "search" && chat.runtime === "wiki" ? null : model,
@@ -644,7 +676,13 @@ export function HubConversationView({
               ) && <Loader2 size={15} className="animate-spin" />}
               {labels[state]}
               {turn.data?.error_reason && (
-                <small>{turn.data.error_reason}</small>
+                <small>
+                  {turn.data.error_reason === "NATIVE_BASELINE_CHANGED"
+                    ? "本机聊天记录有变化，未发送。请刷新原生记录并核对草稿。"
+                    : turn.data.error_reason === "NATIVE_SESSION_BUSY"
+                      ? "本机会话正在使用，未发送。请等待任务结束后刷新。"
+                      : turn.data.error_reason}
+                </small>
               )}
               {state === "unknown" && turnId && (
                 <button
@@ -668,6 +706,13 @@ export function HubConversationView({
         </div>
       </div>
       <div className="hub-composer-wrap">
+        {historyUnavailable &&
+          !messages.isPending &&
+          !chat.native_read_only && (
+            <p className="hub-error">
+              未读到本机会话版本，发送已暂停。请检查本地服务版本并刷新。
+            </p>
+          )}
         {modelMissing && (
           <p className="hub-error">
             {nativeModelUnlisted
@@ -945,6 +990,7 @@ export function HubConversationView({
               disabled={
                 busy ||
                 modelMissing ||
+                historyUnavailable ||
                 !question.trim() ||
                 Boolean(chat.archived_at) ||
                 chat.native_read_only === true

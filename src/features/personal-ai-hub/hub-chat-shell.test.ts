@@ -371,6 +371,82 @@ it("区分召回条数和正文实际引用条数", async () => {
   expect(await screen.findByText(/召回 3 条 · 引用 1 条/)).toBeTruthy();
 });
 
+function showBoundCodex(revision?: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  api.listHubMessagesFn.mockResolvedValue(
+    ok({
+      items: [],
+      next_before_seq: null,
+      native_revision: revision,
+    }),
+  );
+  api.getHubRuntimesFn.mockResolvedValue(ok({ items: [] }));
+  nativeApi.synchronizeNativeCodexFn.mockResolvedValue(
+    ok({ added_turns: 0, read_only: false, native_busy: false }),
+  );
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubConversationView, {
+        chat: {
+          id: "bound",
+          workspace_id: "w",
+          runtime: "codex",
+          title: "本机聊天",
+          preferred_model_id: null,
+          archived_at: null,
+          updated_at: "now",
+          native_session_id: "native",
+        },
+      }),
+    ),
+  );
+}
+
+it("Codex 续聊带上已读版本，排队后发生冲突则恢复草稿且不重发", async () => {
+  const revision = "b".repeat(64);
+  showBoundCodex(revision);
+  api.submitHubTurnFn.mockResolvedValue(
+    ok({ turn_id: "sent", state: "queued" }),
+  );
+  api.getHubTurnFn.mockResolvedValue(
+    ok({
+      turn_id: "sent",
+      state: "failed",
+      error_reason: "NATIVE_BASELINE_CHANGED",
+    }),
+  );
+  await screen.findByText("刷新原生记录");
+  const box = screen.getByRole("textbox", {
+    name: "发送消息",
+  }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: "  保留问题\n" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(api.submitHubTurnFn).toHaveBeenCalledTimes(1));
+  expect(
+    api.submitHubTurnFn.mock.calls[0][0].data.input.expected_native_revision,
+  ).toBe(revision);
+  await screen.findByText(/本机聊天记录有变化/);
+  await waitFor(() => expect(box.value).toBe("  保留问题\n"));
+  expect(api.submitHubTurnFn).toHaveBeenCalledTimes(1);
+});
+
+it("已绑定 Codex 未读到版本时可以编辑但不能回车发送", async () => {
+  showBoundCodex();
+  await screen.findByText("刷新原生记录");
+  const box = screen.getByRole("textbox", { name: "发送消息" });
+  fireEvent.change(box, { target: { value: "草稿" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(api.submitHubTurnFn).not.toHaveBeenCalled();
+  expect(
+    (screen.getByRole("button", { name: "发送" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+});
+
 it("shows a newly materialized Codex thread in the native sidebar after the first turn", async () => {
   ready();
   let completed = false;

@@ -134,6 +134,7 @@ export const listHubMessages = (
     z.object({
       items: z.array(S.Message),
       next_before_seq: z.number().nullable(),
+      native_revision: S.NativeRevision.optional(),
     }),
   );
 export const submitHubTurn = (

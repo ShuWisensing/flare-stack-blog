@@ -78,8 +78,10 @@ export const Message = z.object({
     }),
   ),
 });
+export const NativeRevision = z.string().regex(/^[0-9a-f]{64}$/);
 export const TurnInput = z.object({
   client_request_id: z.string().uuid(),
+  expected_native_revision: NativeRevision.optional(),
   question: z
     .string()
     .min(1)

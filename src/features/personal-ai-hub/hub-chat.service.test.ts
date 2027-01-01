@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { TurnInput } from "./schema/hub-chat.schema";
 import {
   getHubTurn,
   getWikiGraph,
+  listHubMessages,
   submitHubTurn,
 } from "./service/hub-chat.service";
 
@@ -13,6 +15,50 @@ const context = {
 };
 
 describe("Hub V2 proxy contract", () => {
+  it("从消息首页透传原生版本，冲突时提示核对草稿", async () => {
+    const revision = "a".repeat(64);
+    const ctx = {
+      ...context,
+      fetch: async (_url: unknown, init?: RequestInit) => {
+        if (init?.method === "GET")
+          return Response.json({
+            items: [],
+            next_before_seq: null,
+            native_revision: revision,
+          });
+        expect(JSON.parse(String(init?.body)).expected_native_revision).toBe(
+          revision,
+        );
+        return Response.json(
+          {
+            error: {
+              reason: "NATIVE_BASELINE_CHANGED",
+              layer: "agent_runtime",
+            },
+          },
+          { status: 409 },
+        );
+      },
+    };
+    const page = await listHubMessages(ctx, "chat");
+    expect(page.data?.native_revision).toBe(revision);
+    const input = TurnInput.parse({
+      client_request_id: crypto.randomUUID(),
+      question: "草稿",
+      expected_native_revision: page.data?.native_revision,
+      model_id: null,
+      answer_mode: "chat",
+      knowledge: {
+        enabled: false,
+        retrieval_mode: "hybrid",
+        rerank_mode: "local",
+      },
+    });
+    const result = await submitHubTurn(ctx, "chat", input);
+    expect(result.error?.reason).toBe("NATIVE_BASELINE_CHANGED");
+    expect(result.error?.message).toContain("草稿");
+  });
+
   it.each([
     ["MEMORY_VERSION_CONFLICT", 409, "版本"],
     ["MEMORY_PREVIEW_EXPIRED", 410, "过期"],
