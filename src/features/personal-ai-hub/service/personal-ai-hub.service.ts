@@ -132,6 +132,12 @@ const reasons: Record<string, string> = {
   GRAPH_SNAPSHOT_CHANGED: "知识内容已经变化，请刷新图谱后继续浏览。",
   RELEVANCE_NOT_READY: "相关性校准缺失或与当前索引不匹配，请在本机校准。",
   HUB_RESTARTED: "本机服务已重启，此请求没有自动重发。",
+  MEMORY_VERSION_CONFLICT:
+    "记忆版本或设置已变化，请刷新后核对。结果未知时请勿重新提交。",
+  MEMORY_PREVIEW_EXPIRED: "预览已过期，请重新预览并确认影响范围。",
+  MEMORY_PREVIEW_INVALID: "当前预览无法核验，请重新预览后再确认。",
+  MEMORY_RESTORE_CONFLICT: "恢复条件已变化，请先核对最新版本及证据。",
+  MEMORY_RETRACTED: "该内容已撤回，无法继续使用。",
   HUB_BUSY: "本机未完成请求已达上限，请先处理或核验现有请求。",
 };
 export async function hubFetch<T>(

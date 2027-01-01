@@ -1,5 +1,5 @@
 import { useLocation, useRouteContext } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { PublicLayoutProps } from "@/features/theme/contract/layouts";
 import { BackToTop } from "../components/control/back-to-top";
 import { Sidebar } from "../components/sidebar";
@@ -23,9 +23,7 @@ export function PublicLayout({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const location = useLocation();
   const isHomePage = location.pathname === "/";
-  const bannerHeightVh = isHomePage
-    ? BANNER_HEIGHT_HOME_VH
-    : BANNER_HEIGHT_PAGE_VH;
+  const contentRef = useRef<HTMLDivElement>(null);
   const bannerHeight = isHomePage
     ? `clamp(26rem, ${BANNER_HEIGHT_HOME_VH}vh, 38rem)`
     : `clamp(18rem, ${BANNER_HEIGHT_PAGE_VH}vh, 28rem)`;
@@ -48,7 +46,7 @@ export function PublicLayout({
             onMenuClick={() => setIsMenuOpen(true)}
             user={user}
             isLoading={isSessionLoading}
-            bannerHeightVh={bannerHeightVh}
+            contentRef={contentRef}
           />
         </div>
       </div>
@@ -68,6 +66,7 @@ export function PublicLayout({
 
       {/* Main content - overlaps banner by MAIN_OVERLAP_REM */}
       <div
+        ref={contentRef}
         className="relative z-30 transition-[margin-top] duration-300 ease-in-out"
         style={{
           marginTop: `calc(${bannerHeight} - ${MAIN_OVERLAP_REM}rem - ${NAVBAR_HEIGHT_REM}rem)`,

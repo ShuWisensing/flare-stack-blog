@@ -45,6 +45,7 @@ vi.mock("./components/wiki-graph-view", () => ({
 }));
 
 import { HubApp, type HubLocation } from "./components/hub-app";
+import { HubConversationView } from "./components/hub-conversation";
 
 const ok = (data: unknown) => ({ data, error: null });
 
@@ -295,6 +296,81 @@ function ready() {
     }),
   );
 }
+it("同一会话切换活动轮次时只核验新任务，不采用旧轮次的迟到回答", async () => {
+  ready();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const renderChat = (id: string) =>
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(HubConversationView, {
+        chat: {
+          id: "a",
+          workspace_id: "w",
+          runtime: "wiki",
+          title: "资料",
+          preferred_model_id: "deepseek-flash",
+          archived_at: null,
+          updated_at: "now",
+          active_turn: { id, state: "unknown", client_request_id: id },
+        },
+      }),
+    );
+  let finish!: (data: unknown) => void;
+  api.getHubTurnFn.mockImplementation(({ data }) =>
+    data.id === "first"
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve(ok({ turn_id: "second", state: "unknown" })),
+  );
+  const { rerender } = render(renderChat("first"));
+  await waitFor(() =>
+    expect(api.getHubTurnFn).toHaveBeenCalledWith({ data: { id: "first" } }),
+  );
+  rerender(renderChat("second"));
+  finish(ok({ turn_id: "first", state: "completed" }));
+  await waitFor(() =>
+    expect(api.getHubTurnFn).toHaveBeenCalledWith({ data: { id: "second" } }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "核验原任务" }));
+  await waitFor(() =>
+    expect(api.getHubTurnFn).toHaveBeenCalledWith({
+      data: { id: "second", verify_native: true },
+    }),
+  );
+  expect(api.submitHubTurnFn).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it("区分召回条数和正文实际引用条数", async () => {
+  ready();
+  api.listHubMessagesFn.mockResolvedValue(
+    ok({
+      items: [
+        {
+          id: "m",
+          conversation_id: "a",
+          turn_id: "turn",
+          role: "assistant",
+          content_md: "回答 [2]",
+          seq: 1,
+          created_at: "now",
+          citations: [1, 2, 3].map((ordinal) => ({
+            ordinal,
+            used_in_answer: ordinal === 2,
+          })),
+        },
+      ],
+      next_before_seq: null,
+    }),
+  );
+  show();
+  expect(await screen.findByText(/召回 3 条 · 引用 1 条/)).toBeTruthy();
+});
+
 it("shows a newly materialized Codex thread in the native sidebar after the first turn", async () => {
   ready();
   let completed = false;

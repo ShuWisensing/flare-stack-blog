@@ -13,6 +13,32 @@ const context = {
 };
 
 describe("Hub V2 proxy contract", () => {
+  it.each([
+    ["MEMORY_VERSION_CONFLICT", 409, "版本"],
+    ["MEMORY_PREVIEW_EXPIRED", 410, "过期"],
+    ["MEMORY_PREVIEW_INVALID", 409, "预览"],
+    ["MEMORY_RESTORE_CONFLICT", 409, "恢复"],
+    ["MEMORY_RETRACTED", 410, "撤回"],
+  ] as const)("保留知识操作的 %s 并只显示本地提示", async (reason, status, hint) => {
+    const result = await getHubTurn(
+      {
+        ...context,
+        fetch: async () =>
+          Response.json(
+            {
+              error: { reason, layer: "knowledge", message: "private detail" },
+            },
+            { status },
+          ),
+      },
+      "turn_1",
+      true,
+    );
+    expect(result.error?.reason).toBe(reason);
+    expect(result.error?.message).toContain(hint);
+    expect(result.error?.message).not.toContain("private detail");
+  });
+
   it("retains bounded native method and code diagnostics", async () => {
     const result = await getWikiGraph(
       {

@@ -127,6 +127,7 @@ function MessageDetails({
   onNode?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const cited = message.citations.filter((item) => item.used_in_answer).length;
   const details = useQuery({
     queryKey: ["hub-v2", "details", message.turn_id],
     enabled: open,
@@ -144,7 +145,7 @@ function MessageDetails({
       <summary>
         <BookOpen size={13} />
         {message.citations.length
-          ? `引用 ${message.citations.length} 条 · `
+          ? `召回 ${message.citations.length} 条 · 引用 ${cited} 条 · `
           : ""}
         活动与详情
         <ChevronDown size={13} />
@@ -253,6 +254,10 @@ export function HubConversationView({
     saved ? saved.answer_mode : "chat",
   );
   const [turnId, setTurnId] = useState(chat.active_turn?.id);
+  const activeTurnId = chat.active_turn?.id;
+  useEffect(() => {
+    if (activeTurnId) setTurnId(activeTurnId);
+  }, [activeTurnId]);
   const [uncertain, setUncertain] = useState(false);
   const [modelMenu, setModelMenu] = useState(false);
   const submission = useRef(false);
@@ -350,14 +355,13 @@ export function HubConversationView({
   });
   const verify = useMutation({
     retry: false,
-    mutationFn: async () => {
-      if (!turnId) throw new Error("没有原任务编号");
+    mutationFn: async (id: string) => {
       return unwrapHubResult(
-        await Api.getHubTurnFn({ data: { id: turnId, verify_native: true } }),
+        await Api.getHubTurnFn({ data: { id, verify_native: true } }),
       );
     },
-    onSuccess: (data) => {
-      cache.setQueryData(["hub-v2", "turn", turnId], data);
+    onSuccess: (data, id) => {
+      cache.setQueryData(["hub-v2", "turn", id], data);
       void messages.refetch();
     },
   });
@@ -642,11 +646,11 @@ export function HubConversationView({
               {turn.data?.error_reason && (
                 <small>{turn.data.error_reason}</small>
               )}
-              {state === "unknown" && (
+              {state === "unknown" && turnId && (
                 <button
                   type="button"
-                  disabled={verify.isPending}
-                  onClick={() => verify.mutate()}
+                  disabled={verify.isPending && verify.variables === turnId}
+                  onClick={() => verify.mutate(turnId)}
                 >
                   核验原任务
                 </button>
@@ -657,7 +661,9 @@ export function HubConversationView({
             error={turn.error}
             retry={() => void turn.refetch()}
           />
-          <HubErrorNotice error={verify.error} />
+          {verify.variables === turnId && (
+            <HubErrorNotice error={verify.error} />
+          )}
           <div ref={bottom} />
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Clock, FileText, Pencil } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, useMemo } from "react";
 import type { PostPageProps } from "@/features/theme/contract/pages";
 import { FuwariCommentSection } from "@/features/theme/themes/fuwari/components/comments/view/comment-section";
 import { ContentRenderer } from "@/features/theme/themes/fuwari/components/content/content-renderer";
@@ -11,9 +11,14 @@ import { PostMeta } from "./components/post-meta";
 import { PostSummary } from "./components/post-summary";
 import { RelatedPosts, RelatedPostsSkeleton } from "./components/related-posts";
 import TableOfContents from "./components/table-of-contents";
+import { getPostBody } from "./post-body";
 
 export function PostPage({ post }: PostPageProps) {
   const { data: session } = authClient.useSession();
+  const body = useMemo(
+    () => getPostBody(post.title, post.contentJson, post.toc),
+    [post.title, post.contentJson, post.toc],
+  );
   // Approximate word count
   const wordCount = post.readTimeInMinutes * 300;
 
@@ -27,7 +32,7 @@ export function PostPage({ post }: PostPageProps) {
           width: "var(--fuwari-toc-width)",
         }}
       >
-        <TableOfContents headers={post.toc} />
+        <TableOfContents headers={body.toc} />
       </div>
 
       {/* Main Post Container */}
@@ -67,6 +72,7 @@ export function PostPage({ post }: PostPageProps) {
         {/* Title */}
         <div className="relative">
           <h1
+            id={body.titleId}
             className="transition w-full block font-bold mb-3
               text-3xl md:text-[2.25rem]/[2.75rem]
               fuwari-text-90
@@ -86,11 +92,11 @@ export function PostPage({ post }: PostPageProps) {
         {/* Summary */}
         <PostSummary summary={post.summary} />
 
-        <InlineTableOfContents headers={post.toc} title={post.title} />
+        <InlineTableOfContents headers={body.toc} title={post.title} />
 
         {/* Markdown Content */}
         <div className="mb-6 prose dark:prose-invert prose-base max-w-none! fuwari-custom-md">
-          <ContentRenderer content={post.contentJson} />
+          <ContentRenderer content={body.content} />
         </div>
 
         {/* End of Content Notice */}

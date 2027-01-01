@@ -1,6 +1,6 @@
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { Home, Menu, Search, UserIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { NavOption, UserInfo } from "@/features/theme/contract/layouts";
@@ -12,47 +12,44 @@ interface NavbarProps {
   onMenuClick: () => void;
   isLoading?: boolean;
   user?: UserInfo;
-  bannerHeightVh: number;
+  contentRef: RefObject<HTMLDivElement | null>;
 }
-
-const NAVBAR_HEIGHT_REM = 4.5;
-const MAIN_OVERLAP_REM = 3.5;
 
 export function Navbar({
   onMenuClick,
   user,
   navOptions,
   isLoading,
-  bannerHeightVh,
+  contentRef,
 }: NavbarProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
   const [isHidden, setIsHidden] = useState(false);
+  const navbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleScroll = () => {
-      // Calculate threshold based on banner height and layout
-      const bannerHeightPx = window.innerHeight * (bannerHeightVh / 100);
-      const navbarHeightPx = NAVBAR_HEIGHT_REM * 16;
-      const mainOverlapPx = MAIN_OVERLAP_REM * 16;
-      const extraPaddingPx = 16;
-
-      const threshold =
-        bannerHeightPx - navbarHeightPx - mainOverlapPx - extraPaddingPx;
-      const scrollTop = window.scrollY || document.documentElement.scrollTop;
-
-      setIsHidden(scrollTop >= threshold);
+    const content = contentRef.current;
+    const navbar = navbarRef.current;
+    if (!content || !navbar) return;
+    const update = () => {
+      // 直接使用布局位置，避免横屏时忽略头图的 CSS 最小高度。
+      const top = content.getBoundingClientRect().top;
+      setIsHidden(window.scrollY > 0 && top <= navbar.offsetHeight + 16);
     };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    // Initial check
-    handleScroll();
-
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [bannerHeightVh]);
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    content.addEventListener("transitionend", update);
+    update();
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      content.removeEventListener("transitionend", update);
+    };
+  }, [contentRef]);
 
   return (
     <div
       id="fuwari-navbar-wrapper"
+      ref={navbarRef}
       className={`z-50 sticky top-0 transition-all duration-300 ease-in-out ${
         isHidden
           ? "-translate-y-16 opacity-0 pointer-events-none"
