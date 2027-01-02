@@ -142,8 +142,10 @@ jobs:
             sleep $((attempt * 10))
           done
           bun run build
+          bun run db:migrate
+          bun scripts/prepare-public-editions.ts
           bun scripts/prepare-search-index.ts
-          bun run deploy
+          bunx wrangler deploy
 
       - name: Purge Cloudflare CDN Cache
         run: |

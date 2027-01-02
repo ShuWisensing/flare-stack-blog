@@ -9,12 +9,20 @@ const deployStep = workflow.slice(
 const deployLines = deployStep.split(/\r?\n/).map((line) => line.trim());
 
 describe("Cloudflare deploy workflow", () => {
+  it("切换 Worker 前完成迁移及公开版本构建，任一失败须停止", () => {
+    const prepare = deployLines.indexOf(
+      "bun scripts/prepare-public-editions.ts",
+    );
+    expect(prepare).toBeGreaterThan(deployLines.indexOf("bun run db:migrate"));
+    expect(deployLines.indexOf("bun run db:migrate")).toBeGreaterThan(
+      deployLines.indexOf("bun run build"),
+    );
+    expect(prepare).toBeLessThan(deployLines.indexOf("bunx wrangler deploy"));
+  });
   it("targets the top-level Wrangler environment when uploading secrets", () => {
     expect(
       deployLines.filter((line) => line.includes("wrangler secret bulk")),
-    ).toEqual([
-      'if bunx wrangler secret bulk secrets.json --env=""; then',
-    ]);
+    ).toEqual(['if bunx wrangler secret bulk secrets.json --env=""; then']);
   });
 
   it("retries secret uploads three times, waits, and still fails explicitly", () => {
@@ -23,9 +31,7 @@ describe("Cloudflare deploy workflow", () => {
       /if bunx wrangler secret bulk secrets\.json --env=""; then\s+break/,
     );
     expect(deployStep).toContain("sleep $((attempt * 10))");
-    expect(deployStep).toMatch(
-      /if \[ "\$attempt" -eq 3 \]; then\s+exit 1/,
-    );
+    expect(deployStep).toMatch(/if \[ "\$attempt" -eq 3 \]; then\s+exit 1/);
   });
 
   it("builds only after the retry loop without changing environment or falling back", () => {
@@ -34,7 +40,7 @@ describe("Cloudflare deploy workflow", () => {
       line === "bun run build" ? [index] : [],
     );
     const deployIndexes = deployLines.flatMap((line, index) =>
-      line === "bun run deploy" ? [index] : [],
+      line === "bunx wrangler deploy" ? [index] : [],
     );
 
     expect(buildIndexes).toHaveLength(1);

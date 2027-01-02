@@ -1,9 +1,7 @@
 import { Hono } from "hono";
-import { publishedTimeline } from "@/features/research/catalog";
+import { readEdition } from "@/features/posts/services/public-edition";
 import { series } from "@/features/research/timeline";
-import { topicFeed } from "@/features/research/topic-feed";
 import { getDb } from "@/lib/db";
-import { serverEnv } from "@/lib/env/server.env";
 import { getExecutionContext } from "@/lib/hono/helper";
 import {
   buildAtomXml,
@@ -20,19 +18,13 @@ const app = new Hono<{ Bindings: Env }>();
 app.get("/feeds/:file", async (c) => {
   const topic = series.find((t) => t.slug + ".xml" === c.req.param("file"));
   if (!topic) return c.notFound();
-  const post = await publishedTimeline(getDb(c.env), topic.slug);
-  if (!post) return c.notFound();
-  const rows = post.items;
-  if (!rows.length) return c.text("No dated entries", 422);
-  const env = serverEnv(c.env);
-  const origin =
-    env.ENVIRONMENT === "dev"
-      ? new URL(c.req.url).origin
-      : "https://" + env.DOMAIN;
+  const feed = await readEdition(getDb(c.env), topic.slug, "feed", "zh");
+  if (feed === null) return c.notFound();
+  if (!feed) return c.text("No dated entries", 422);
   return createCachedResponse(
-    topicFeed(origin, topic.slug, post.title, rows),
+    feed,
     "application/rss+xml; charset=utf-8",
-    "public, max-age=300",
+    "public, max-age=0, must-revalidate",
   );
 });
 

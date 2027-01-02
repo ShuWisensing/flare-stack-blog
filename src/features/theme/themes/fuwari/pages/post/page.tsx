@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGlobalStartContext } from "@tanstack/react-start";
 import { BookOpen, ChevronRight, Pencil } from "lucide-react";
 import { lazy, Suspense, useMemo, useRef } from "react";
 import { siteConfigQuery, siteDomainQuery } from "@/features/config/queries";
@@ -26,6 +27,7 @@ const Assistant = lazy(() => import("../assistant"));
 
 export function PostPage({ post }: PostPageProps) {
   const { data: session } = authClient.useSession();
+  const edition = getGlobalStartContext()?.edition;
   const article = useRef<HTMLElement>(null);
   const body = useMemo(
     () => getPostBody(post.title, post.contentJson, post.toc),
@@ -152,10 +154,17 @@ export function PostPage({ post }: PostPageProps) {
             }
           />
         </header>
-        <ContentRenderer
-          content={body.content}
-          className="reader-prose fuwari-custom-md prose dark:prose-invert"
-        />
+        {edition ? (
+          <div
+            className="reader-prose fuwari-custom-md prose dark:prose-invert"
+            dangerouslySetInnerHTML={{ __html: edition.html }}
+          />
+        ) : (
+          <ContentRenderer
+            content={body.content}
+            className="reader-prose fuwari-custom-md prose dark:prose-invert"
+          />
+        )}
       </article>
       <div className="reader-after">
         {projects.map((project) => (

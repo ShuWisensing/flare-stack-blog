@@ -37,7 +37,7 @@ export const getTimelineFn = createServerFn()
     }),
   )
   .handler(({ context, data }) =>
-    publishedTimeline(context.db, data.slug, data.entry),
+    publishedTimeline(context.db, data.slug, data.entry, context.edition),
   );
 export const paperQuery = queryOptions({
   queryKey: ["research", "papers"],

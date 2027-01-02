@@ -7,7 +7,7 @@ import { CACHE_CONTROL } from "@/lib/constants";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/_public/radar")({
-  headers: () => CACHE_CONTROL.private,
+  headers: () => ({ "Cache-Control": CACHE_CONTROL.public["Cache-Control"] }),
   validateSearch: z.object({
     topic: z.coerce.string().optional(),
     entry: z.coerce.string().optional(),

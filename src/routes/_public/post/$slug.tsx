@@ -38,7 +38,14 @@ export const Route = createFileRoute("/_public/post/$slug")({
     if (!post) throw notFound();
 
     return {
-      post,
+      post: {
+        slug: post.slug,
+        tags: post.tags,
+        title: post.title,
+        summary: post.summary,
+        publishedAt: post.publishedAt,
+        updatedAt: post.updatedAt,
+      },
       authorName: siteConfig.author,
       canonicalHref: buildCanonicalUrl(
         domain,

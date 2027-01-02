@@ -137,11 +137,17 @@ app.route("/api/admin/export", exportDownloadRoute);
 // Router之前的防护
 app.all("*", shieldMiddleware);
 
-app.all("*", (c) => {
-  return handler.fetch(c.req.raw, {
+app.all("*", async (c) => {
+  const edition = /^\/(?:post\/|radar\/?$)/.test(c.req.path)
+    ? { html: "" }
+    : undefined;
+  const response = await handler.fetch(c.req.raw, {
     context: {
       env: c.env,
+      edition,
       executionCtx: getExecutionContext(c),
     },
   });
+  if (edition?.html) response.headers.set("X-Public-Edition", "prerendered");
+  return response;
 });

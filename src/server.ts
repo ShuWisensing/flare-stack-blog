@@ -14,6 +14,8 @@ declare module "@tanstack/react-start" {
     server: {
       requestContext: {
         env: Env;
+        // 只在当前 SSR 请求内传递，不进入路由数据或客户端缓存。
+        edition?: { html: string };
         executionCtx: ExecutionContext<unknown>;
       };
     };

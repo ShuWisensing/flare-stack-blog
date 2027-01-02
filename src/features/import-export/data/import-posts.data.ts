@@ -6,6 +6,7 @@ import {
   PostMediaTable,
   PostsTable,
   PostTagsTable,
+  PublicEditionsTable,
   TagsTable,
 } from "@/lib/db/schema";
 
@@ -32,6 +33,7 @@ export async function insertImportedPost(
   data: typeof PostsTable.$inferInsert,
   tagNames: string[],
   imageKeys: string[],
+  parts: Map<string, string>,
   checkpoint?: { taskId: string; entryPath: string },
 ) {
   const tags = [...new Set(tagNames)];
@@ -56,6 +58,11 @@ export async function insertImportedPost(
           .where(inArray(MediaTable.key, [...new Set(imageKeys)]));
   const postId = sql<number>`(select id from posts where slug = ${data.slug})`;
   const statements: BatchItem<"sqlite">[] = [];
+  for (const [kind, payload] of parts) {
+    statements.push(
+      db.insert(PublicEditionsTable).values({ postId, kind, payload }),
+    );
+  }
   if (tagRecords.length > 0)
     statements.push(
       db

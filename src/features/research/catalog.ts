@@ -5,32 +5,43 @@ import {
   PaperRecordsTable,
   PostsTable,
   PostTagsTable,
+  PublicEditionsTable,
   TagsTable,
 } from "@/lib/db/schema";
+import { getLocale } from "@/paraglide/runtime";
 import { type Paper, paperSchema } from "./papers";
-import { type EventEntry, series, timeline } from "./timeline";
+import { type EventEntry, series } from "./timeline";
 
-// 仅保留四个固定专题各一份解析结果。按原文精确比较，避免秒级时间戳冲突。
-const timelines = new Map<
-  string,
-  {
-    source: string | null;
-    items: EventEntry[];
-    byId: Map<string, EventEntry>;
-  }
->();
-
-export async function publishedTimeline(db: DB, slug: string, entry?: string) {
+export async function publishedTimeline(
+  db: DB,
+  slug: string,
+  entry?: string,
+  edition?: { html: string },
+) {
   if (!series.some((topic) => topic.slug === slug)) return null;
-  // 每次都检查当前可见性，只读取原始 JSON 字符串，命中时无需重建编辑器文档。
+  const data = PublicEditionsTable.payload;
+  // 用固定的 JSON 路径读取单条，深链不传整份专题给 Worker。
+  const selected =
+    entry && /^entry-[0-9a-z]+-[0-9a-z]+$/.test(entry)
+      ? sql<string | null>`json_extract(${data}, ${"$.items." + entry})`
+      : sql<null>`null`;
   const [post] = await db
     .select({
-      title: PostsTable.title,
-      source: sql<string | null>`${PostsTable.contentJson}`,
+      title: sql<string>`json_extract(${data}, '$.title')`,
+      cards:
+        edition && !entry
+          ? sql<string>`(select payload from public_editions c where c.post_id=posts.id and c.kind=${"cards:" + getLocale()})`
+          : sql<null>`null`,
+      rows: entry ? selected : sql<string>`json_extract(${data}, '$.items')`,
     })
     .from(PostsTable)
+    .innerJoin(
+      PublicEditionsTable,
+      eq(PublicEditionsTable.postId, PostsTable.id),
+    )
     .where(
       and(
+        eq(PublicEditionsTable.kind, "radar"),
         eq(PostsTable.slug, slug),
         eq(PostsTable.status, "published"),
         lte(PostsTable.publishedAt, new Date()),
@@ -38,20 +49,17 @@ export async function publishedTimeline(db: DB, slug: string, entry?: string) {
     )
     .limit(1);
   if (!post) return null;
-  const { title, source } = post;
-  let parsed = timelines.get(slug);
-  if (!parsed || parsed.source !== source) {
-    const items = timeline(slug, source === null ? null : JSON.parse(source));
-    parsed = {
-      source,
-      items,
-      byId: new Map(items.map((item) => [item.id, item])),
-    };
-    timelines.set(slug, parsed);
+  if (edition && !entry) {
+    if (post.cards === null) throw new Error("缺少公开雷达首屏");
+    edition.html = post.cards;
   }
-  if (!entry) return { slug, title, items: parsed.items };
-  const item = parsed.byId.get(entry);
-  return { slug, title, items: item ? [item] : [] };
+  const items: EventEntry[] =
+    post.rows === null
+      ? []
+      : entry
+        ? [JSON.parse(post.rows)]
+        : Object.values(JSON.parse(post.rows));
+  return { slug, title: post.title, items };
 }
 
 export async function publishedPapers(db: DB) {

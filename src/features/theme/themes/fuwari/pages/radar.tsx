@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, BookOpen, Link2, Rss, Search } from "lucide-react";
+import { getGlobalStartContext } from "@tanstack/react-start";
+import { BookOpen, Rss, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type EventEntry, series } from "@/features/research/timeline";
 import { m } from "@/paraglide/messages";
-import { SaveReading } from "./post/components/reading";
+import { pageSize, RadarCards } from "./radar-cards";
 
 export function Options({
   label,
@@ -44,13 +45,14 @@ export function RadarPage({
   items: EventEntry[];
   entry?: string;
 }) {
+  const edition = getGlobalStartContext()?.edition;
   const [month, setMonth] = useState("");
   const [topic, setTopic] = useState("");
   const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
   const [freshOnly, only] = useState(false);
   const [fresh, setFresh] = useState(new Set<string>());
-  const [count, more] = useState(24);
+  const [count, more] = useState(pageSize);
   const recorded = useRef(false);
   useEffect(() => {
     if (recorded.current || entry) return;
@@ -128,7 +130,7 @@ export function RadarPage({
         </Link>
       ) : (
         <>
-          <div className="study-filters" onChange={() => more(24)}>
+          <div className="study-filters" onChange={() => more(pageSize)}>
             <label className="study-search">
               <Search size={16} />
               <input
@@ -179,52 +181,26 @@ export function RadarPage({
           {entry ? m.study_invalid() : m.search_no_results()}
         </p>
       )}
-      {filtered.slice(0, count).map((x, i) => (
-        <article className="study-event" key={x.id}>
-          <time dateTime={x.date}>
-            {x.date !== filtered[i - 1]?.date && x.date.replaceAll("-", ".")}
-          </time>
-          <div className="study-line">
-            <div className="study-row">
-              <small>
-                {x.kind} {x.topics.map((topic) => "  ·  " + topic)}{" "}
-                {fresh.has(x.id) && <b>{m.research_new()}</b>}
-              </small>
-              <div className="study-actions">
-                <SaveReading
-                  compact
-                  item={{
-                    title: x.title,
-                    anchor: x.id,
-                    section: x.date,
-                    slug,
-                    event: true,
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => share(x.id)}
-                  aria-label={m.reader_copy()}
-                  title={m.reader_copy()}
-                >
-                  <Link2 size={16} />
-                </button>
-              </div>
-            </div>
-            <h2>
-              <a href={x.href} target="_blank" rel="noreferrer">
-                {x.title} <ArrowUpRight size={15} className="inline" />
-              </a>
-            </h2>
-            <p>{x.summary}</p>
-          </div>
-        </article>
-      ))}
+      {edition && !entry ? (
+        <div
+          className="study-events"
+          dangerouslySetInnerHTML={{ __html: edition.html }}
+        />
+      ) : (
+        <div className="study-events">
+          <RadarCards
+            slug={slug}
+            items={filtered.slice(0, count)}
+            fresh={fresh}
+            share={share}
+          />
+        </div>
+      )}
       {filtered.length > count && (
         <button
           type="button"
           className="study-button"
-          onClick={() => more(count + 24)}
+          onClick={() => more(count + pageSize)}
         >
           {m.study_more()} · {filtered.length - count}
         </button>

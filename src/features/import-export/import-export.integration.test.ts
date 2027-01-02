@@ -14,6 +14,7 @@ import {
   importSinglePost,
 } from "@/features/import-export/workflows/import-helpers";
 import * as PostRepo from "@/features/posts/data/posts.data";
+import { readEdition } from "@/features/posts/services/public-edition";
 import * as TagRepo from "@/features/tags/data/tags.data";
 import { getDb } from "@/lib/db";
 import { MediaTable, PostMediaTable, PostTagsTable } from "@/lib/db/schema";
@@ -152,6 +153,9 @@ describe("Import/Export Integration", () => {
       expect(result.skipped).toBeUndefined();
       expect(result.title).toBe("测试文章");
       expect(result.slug).toBe("test-article");
+      expect(await readEdition(db, result.slug, "body", "zh")).toContain(
+        "Hello World",
+      );
 
       // Verify DB: post
       const post = await PostRepo.findPostBySlug(db, "test-article");

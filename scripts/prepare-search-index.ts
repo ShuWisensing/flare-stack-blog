@@ -46,7 +46,7 @@ let cursor = 0;
 let count = 0;
 const pageSize = 20;
 while (true) {
-  const sql = `SELECT p.id, p.title, p.slug, p.summary, p.content_json AS body,
+  const sql = `SELECT p.id, p.title, p.slug, p.summary, p.public_content_json AS body,
     (SELECT json_group_array(t.name) FROM post_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.post_id=p.id) AS tags
     FROM posts p WHERE p.status='published' AND p.published_at <= unixepoch()
     AND p.id > ${cursor} ORDER BY p.id LIMIT ${pageSize}`;

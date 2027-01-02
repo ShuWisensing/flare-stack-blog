@@ -37,6 +37,18 @@ export const PostsTable = sqliteTable(
   ],
 );
 
+export const PublicEditionsTable = sqliteTable(
+  "public_editions",
+  {
+    postId: integer("post_id")
+      .notNull()
+      .references(() => PostsTable.id, { onDelete: "cascade" }),
+    kind: text().notNull(),
+    payload: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.postId, table.kind] })],
+);
+
 export const PaperRecordsTable = sqliteTable("paper_records", {
   postId: integer("post_id")
     .primaryKey()

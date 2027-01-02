@@ -13,9 +13,14 @@ import * as CacheService from "@/features/cache/cache.service";
 import { POSTS_CACHE_KEYS } from "@/features/posts/schema/posts.schema";
 import * as PostRevisionService from "@/features/posts/services/post-revisions.service";
 import * as PostService from "@/features/posts/services/posts.service";
+import {
+  publishEdition,
+  readEdition,
+} from "@/features/posts/services/public-edition";
 import { calculatePostHash } from "@/features/posts/utils/sync";
 import { PostAutoSnapshotWorkflow } from "@/features/posts/workflows/post-auto-snapshot";
 import { PostProcessWorkflow } from "@/features/posts/workflows/post-process";
+import { ScheduledPublishWorkflow } from "@/features/posts/workflows/scheduled-publish";
 import * as TagService from "@/features/tags/tags.service";
 import {
   PostRevisionsTable,
@@ -25,6 +30,14 @@ import {
 } from "@/lib/db/schema";
 import { type Duration, ms } from "@/lib/duration";
 import { unwrap } from "@/lib/errors";
+
+async function preparePublished(db: DB, id: number) {
+  const post = await db.query.PostsTable.findFirst({
+    where: eq(PostsTable.id, id),
+  });
+  if (!post) throw new Error("没有测试文章");
+  await publishEdition(db, post, post.contentJson, "https://example.org");
+}
 
 describe("Posts Integration", () => {
   let adminContext: ReturnType<typeof createAdminTestContext>;
@@ -89,7 +102,7 @@ describe("Posts Integration", () => {
         },
       });
 
-      // 等待 waitUntil 完成（缓存写入）
+      await preparePublished(adminContext.db, id);
       await waitForBackgroundTasks(adminContext.executionCtx);
 
       const post = await PostService.findPostBySlug(adminContext, {
@@ -101,7 +114,7 @@ describe("Posts Integration", () => {
       expect(post?.title).toBe("Public Post");
     });
 
-    it("should backfill publicContentJson for legacy published posts on read", async () => {
+    it("未生成公开版本时禁止首次读取把编辑原文写成公开正文", async () => {
       const publicContext = createTestContext();
       const { id } = await PostService.createEmptyPost(adminContext);
       await updatePost({
@@ -130,14 +143,14 @@ describe("Posts Integration", () => {
       const post = await PostService.findPostBySlug(publicContext, {
         slug: "legacy-snapshot",
       });
-      expect(post).not.toBeNull();
+      expect(post).toBeNull();
 
       await waitForBackgroundTasks(publicContext.executionCtx);
 
       const storedPost = await adminContext.db.query.PostsTable.findFirst({
         where: eq(PostsTable.id, id),
       });
-      expect(storedPost?.publicContentJson).toBeTruthy();
+      expect(storedPost?.publicContentJson).toBeNull();
       expect(storedPost?.updatedAt?.getTime()).toBe(
         beforeRead?.updatedAt?.getTime(),
       );
@@ -194,7 +207,7 @@ describe("Posts Integration", () => {
   });
 
   describe("Cache Behavior", () => {
-    it("should cache post by slug after first fetch", async () => {
+    it("公开详情使用发布结果，忽略旧 KV，撤稿后不再可读", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
       await updatePost({
         id,
@@ -206,23 +219,19 @@ describe("Posts Integration", () => {
         },
       });
 
-      // First fetch - cache MISS
+      await preparePublished(adminContext.db, id);
+      await env.KV.put(
+        "v1:post:cached-post",
+        JSON.stringify({ title: "旧版" }),
+      );
       const post1 = await PostService.findPostBySlug(adminContext, {
         slug: "cached-post",
       });
-      expect(post1).not.toBeNull();
-
-      // 等待缓存写入完成
-      await waitForBackgroundTasks(adminContext.executionCtx);
-
-      // 验证 KV 中有缓存数据 (key 格式: version:post:slug)
-      const version = await CacheService.getVersion(
-        adminContext,
-        "posts:detail",
-      );
-      const cacheKey = `${version}:post:cached-post`;
-      const cachedData = await env.KV.get(cacheKey, "json");
-      expect(cachedData).not.toBeNull();
+      expect(post1?.title).toBe("Cached Post");
+      await updatePost({ id, data: { status: "draft" } });
+      expect(
+        await PostService.findPostBySlug(adminContext, { slug: "cached-post" }),
+      ).toBeNull();
     });
 
     it("should invalidate cache when version is bumped", async () => {
@@ -237,7 +246,7 @@ describe("Posts Integration", () => {
         },
       });
 
-      // First fetch to populate cache
+      await preparePublished(adminContext.db, id);
       await PostService.findPostBySlug(adminContext, { slug: "version-test" });
       await waitForBackgroundTasks(adminContext.executionCtx);
 
@@ -654,6 +663,7 @@ describe("Posts Integration", () => {
           isPublished: true,
           publishedAt: expect.any(String),
           isFuturePost: false,
+          expectedHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         },
       });
     });
@@ -1264,6 +1274,208 @@ describe("Posts Integration", () => {
       await seedUser(adminContext.db, adminContext.session.user);
     });
 
+    it("日报保存不提前公开，发布后文章、雷达与订阅一起切换，撤稿立即不可见", async () => {
+      const { id } = await PostService.createEmptyPost(adminContext);
+      const slug = "ai-tech-news";
+      const doc = (title: string) => ({
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "2027.01.02" }],
+          },
+          {
+            type: "bulletList",
+            content: [
+              {
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      { type: "text", text: "[Paper] " },
+                      {
+                        type: "text",
+                        text: title,
+                        marks: [
+                          {
+                            type: "link",
+                            attrs: { href: "https://example.org/paper" },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const workflow = Object.assign(
+        Object.create(PostProcessWorkflow.prototype),
+        {
+          env: adminContext.env,
+        },
+      ) as PostProcessWorkflow;
+      const publish = () =>
+        workflow.run(
+          {
+            payload: { postId: id, isPublished: true },
+          } as WorkflowEvent<{ postId: number; isPublished: boolean }>,
+          step,
+        );
+      const read = () => PostService.findPostBySlug(adminContext, { slug });
+      const radar = () => publishedTimeline(adminContext.db, slug);
+      await updatePost({
+        id,
+        data: {
+          slug,
+          title: "AI 技术新闻",
+          summary: "日报",
+          status: "published",
+          publishedAt: new Date(Date.now() - 60000),
+          contentJson: doc("已发布"),
+        },
+      });
+      await publish();
+      expect((await radar())?.items[0].title).toBe("已发布");
+      const html = await readEdition(adminContext.db, slug, "body", "zh");
+      expect(html).toContain('data-toc-id="20270102"');
+      expect(html).toContain("已发布</a>");
+      expect(await readEdition(adminContext.db, slug, "cards", "zh")).toContain(
+        'class="study-event"',
+      );
+      expect(await readEdition(adminContext.db, slug, "feed", "zh")).toContain(
+        "<title><![CDATA[已发布]]></title>",
+      );
+      await updatePost({ id, data: { contentJson: doc("下一期") } });
+      expect((await radar())?.items[0].title).toBe("已发布");
+      expect((await read())?.contentJson).toEqual(doc("已发布"));
+      await waitForBackgroundTasks(adminContext.executionCtx);
+      await publish();
+      expect((await read())?.contentJson).toEqual(doc("下一期"));
+      expect(await readEdition(adminContext.db, slug, "body", "zh")).toContain(
+        "下一期</a>",
+      );
+      expect((await radar())?.items[0].title).toBe("下一期");
+      expect(
+        await PostService.findPostById(adminContext, { id }),
+      ).toMatchObject({ isSynced: true });
+      await waitForBackgroundTasks(adminContext.executionCtx);
+      await updatePost({ id, data: { status: "draft" } });
+      expect(await radar()).toBeNull();
+      expect(await readEdition(adminContext.db, slug, "body", "zh")).toBeNull();
+      expect(await read()).toBeNull();
+      await updatePost({ id, data: { status: "published" } });
+      expect(
+        await PostService.findPostById(adminContext, { id }),
+      ).toMatchObject({ isSynced: false });
+      await publish();
+      expect((await radar())?.items[0].title).toBe("下一期");
+    });
+
+    it("过期的定时发布不能重建索引，步骤不存储正文", async () => {
+      const { id } = await PostService.createEmptyPost(adminContext);
+      const publishedAt = new Date(1700000000000);
+      await updatePost({
+        id,
+        data: {
+          status: "published",
+          slug: "scheduled-news",
+          title: "日报",
+          publishedAt,
+          summary: "摘要",
+          contentJson: { type: "doc", content: [] },
+        },
+      });
+      await preparePublished(adminContext.db, id);
+      const flow = Object.assign(
+        Object.create(ScheduledPublishWorkflow.prototype),
+        { env: adminContext.env },
+      ) as ScheduledPublishWorkflow;
+      const run = async (date: Date) => {
+        const results: Record<string, unknown> = {};
+        await flow.run(
+          {
+            payload: { postId: id, publishedAt: date.toISOString() },
+          } as WorkflowEvent<{ postId: number; publishedAt: string }>,
+          {
+            ...step,
+            waitForEvent: step.waitForEvent,
+            do: (async (name: string, cb: () => Promise<unknown>) => {
+              results[name] = await cb();
+              return results[name];
+            }) as WorkflowStep["do"],
+          },
+        );
+        return results;
+      };
+      expect(await run(new Date(1600000000000))).not.toHaveProperty(
+        "update search index",
+      );
+      expect(await run(publishedAt)).toHaveProperty(
+        "verify post status",
+        "scheduled-news",
+      );
+    });
+
+    it("发布工作流不传递整篇日报，生成后发生新编辑不标记为已同步", async () => {
+      const { id } = await PostService.createEmptyPost(adminContext);
+      const slug = "large-daily";
+      const doc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "新".repeat(176000) }],
+          },
+        ],
+      };
+      await updatePost({
+        id,
+        data: {
+          slug,
+          title: "日报",
+          summary: "日报",
+          publishedAt: new Date(),
+          status: "published",
+          contentJson: doc,
+        },
+      });
+      await preparePublished(adminContext.db, id);
+      const flow = Object.assign(Object.create(PostProcessWorkflow.prototype), {
+        env: adminContext.env,
+      }) as PostProcessWorkflow;
+      const steps: WorkflowStep = {
+        ...step,
+        waitForEvent: step.waitForEvent,
+        do: (async (name: string, cb: unknown, cb2?: unknown) => {
+          const result = await ((cb2 ?? cb) as () => Promise<unknown>)();
+          expect(
+            new TextEncoder().encode(JSON.stringify(result)).length,
+          ).toBeLessThan(1048576);
+          if (name === "build public content")
+            await updatePost({ id, data: { contentJson: null } });
+          return result;
+        }) as WorkflowStep["do"],
+      };
+      await flow.run(
+        {
+          payload: { postId: id, isPublished: true, isFuturePost: true },
+        } as WorkflowEvent<{
+          postId: number;
+          isPublished: boolean;
+          isFuturePost: boolean;
+        }>,
+        steps,
+      );
+      expect(
+        (await PostService.findPostById(adminContext, { id }))?.isSynced,
+      ).toBe(false);
+    });
+
     it("rebuilds missing public content even when the sync hash matches", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
       unwrap(
@@ -1654,13 +1866,15 @@ import { publishedTimeline } from "@/features/research/catalog";
 it("时间线和订阅仅返回已到发布时间的专题条目，不下发原文", async () => {
   const { db } = createAdminTestContext();
   const slug = "ai-tech-news";
-  await db
+  const [{ id }] = await db
     .insert(PostsTable)
-    .values({ title: "News", slug, status: "draft", publishedAt: new Date() });
+    .values({ title: "News", slug, status: "draft", publishedAt: new Date() })
+    .returning();
   expect(await publishedTimeline(db, slug)).toBeNull();
   await db
     .update(PostsTable)
     .set({ status: "published", publishedAt: new Date(Date.now() + 100000) });
+  await preparePublished(db, id);
   expect(await publishedTimeline(db, slug)).toBeNull();
   await db
     .update(PostsTable)
@@ -1677,42 +1891,50 @@ it("时间线和订阅仅返回已到发布时间的专题条目，不下发原�
 it("雷达深链只返回选定条目，订阅仍完整；撤稿后不可读", async () => {
   const { db } = createAdminTestContext();
   const slug = "ai-tech-news";
-  await db.insert(PostsTable).values({
-    slug,
-    title: "News",
-    status: "published",
-    publishedAt: new Date(Date.now() - 60000),
-    contentJson: {
-      type: "doc",
-      content: [
-        { type: "heading", content: [{ type: "text", text: "2027.01.01" }] },
-        {
-          type: "bulletList",
-          content: ["A", "B"].map((text) => ({
-            type: "listItem",
-            content: [
-              {
-                type: "paragraph",
-                content: [
-                  { type: "text", text: "[Paper] " },
-                  {
-                    type: "text",
-                    text,
-                    marks: [
-                      {
-                        type: "link",
-                        attrs: { href: "https://example.org/" + text },
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          })),
-        },
-      ],
-    },
-  });
+  const [{ id }] = await db
+    .insert(PostsTable)
+    .values({
+      slug,
+      title: "News",
+      status: "published",
+      publishedAt: new Date(Date.now() - 60000),
+      contentJson: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "2027.01.01" }],
+          },
+          {
+            type: "bulletList",
+            content: ["A", "B"].map((text) => ({
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    { type: "text", text: "[Paper] " },
+                    {
+                      type: "text",
+                      text,
+                      marks: [
+                        {
+                          type: "link",
+                          attrs: { href: "https://example.org/" + text },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            })),
+          },
+        ],
+      },
+    })
+    .returning();
+  await preparePublished(db, id);
   const feed = await publishedTimeline(db, slug);
   expect(feed?.items.map((x) => x.title)).toEqual(["A", "B"]);
   const second = feed!.items[1];
@@ -1724,6 +1946,7 @@ it("雷达深链只返回选定条目，订阅仍完整；撤稿后不可读", a
   );
   expect((await publishedTimeline(db, slug))?.items).toHaveLength(2);
   await db.update(PostsTable).set({ contentJson: null });
+  await preparePublished(db, id);
   expect((await publishedTimeline(db, slug, second.id))?.items).toEqual([]);
   await db.update(PostsTable).set({ status: "draft" });
   expect(await publishedTimeline(db, slug, second.id)).toBeNull();

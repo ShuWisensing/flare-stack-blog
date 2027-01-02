@@ -7,6 +7,7 @@ import {
 import { validateImage } from "@/features/media/utils/validate-image";
 import * as PostRepo from "@/features/posts/data/posts.data";
 import { JsonContentSchema } from "@/features/posts/schema/json-content.schema";
+import { publicEdition } from "@/features/posts/services/generate-edition";
 import {
   extractAllImageKeys,
   highlightCodeBlocks,
@@ -352,6 +353,15 @@ export async function importSinglePost(
       if (rewritten) node.attrs = { ...node.attrs, src: rewritten };
     });
     const contentJson = await highlightCodeBlocks(prepared.contentJson);
+    const parts =
+      prepared.status === "published"
+        ? await publicEdition(
+            prepared.slug,
+            prepared.title,
+            contentJson,
+            "https://" + env.DOMAIN,
+          )
+        : new Map<string, string>();
     const post = await insertImportedPost(
       db,
       {
@@ -359,6 +369,7 @@ export async function importSinglePost(
         slug: prepared.slug,
         summary: prepared.metadata.summary ?? null,
         contentJson,
+        publicContentJson: prepared.status === "published" ? contentJson : null,
         status: prepared.status,
         readTimeInMinutes: prepared.metadata.readTimeInMinutes,
         publishedAt:
@@ -370,6 +381,7 @@ export async function importSinglePost(
       },
       prepared.metadata.tags,
       extractAllImageKeys(contentJson),
+      parts,
       options.taskId ? { taskId: options.taskId, entryPath } : undefined,
     );
     return {

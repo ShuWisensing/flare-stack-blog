@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import * as AiService from "@/features/ai/ai.service";
 import * as CacheService from "@/features/cache/cache.service";
@@ -21,21 +22,19 @@ import {
   POSTS_CACHE_KEYS,
   PostItemSchema,
   PostListResponseSchema,
-  PostWithTocSchema,
+  type PostWithToc,
 } from "@/features/posts/schema/posts.schema";
 import { logPostAutoSnapshot } from "@/features/posts/services/post-auto-snapshot.logging";
 import * as PostAutoSnapshotService from "@/features/posts/services/post-auto-snapshot.service";
-import {
-  convertToPlainText,
-  highlightCodeBlocks,
-  slugify,
-} from "@/features/posts/utils/content";
+import { convertToPlainText, slugify } from "@/features/posts/utils/content";
 import { isFuturePublishDate } from "@/features/posts/utils/date";
 import { calculatePostHash } from "@/features/posts/utils/sync";
 import { generateTableOfContents } from "@/features/posts/utils/toc";
 import * as SearchService from "@/features/search/service/search.service";
 import { err, ok } from "@/lib/errors";
 import { purgePostCDNCache } from "@/lib/invalidate";
+import { getLocale } from "@/paraglide/runtime";
+import { buildPostWhereClause } from "../data/helper";
 
 function stripPublicContentJson<T extends { publicContentJson?: unknown }>(
   post: T,
@@ -93,41 +92,64 @@ export async function getPostsCursor(
 }
 
 export async function findPostBySlug(
-  context: DbContext & { executionCtx: ExecutionContext },
+  context: DbContext & {
+    executionCtx: ExecutionContext;
+    edition?: { html: string };
+  },
   data: FindPostBySlugInput,
-) {
-  const fetcher = async () => {
-    const post = await PostRepo.findPostBySlug(context.db, data.slug, {
-      publicOnly: true,
-    });
-    if (!post) return null;
-
-    let contentJson = post.publicContentJson ?? post.contentJson;
-    // Backward-compatible fallback for posts that haven't been reprocessed yet.
-    // New publishes should read pre-highlighted content from `publicContentJson`.
-    if (!post.publicContentJson && contentJson) {
-      contentJson = await highlightCodeBlocks(contentJson);
-      context.executionCtx.waitUntil(
-        PostRepo.updatePublicContentSnapshot(
-          context.db,
-          post.id,
-          contentJson,
-        ).then(() => undefined),
-      );
-    }
-
-    return {
-      ...stripPublicContentJson(post),
-      contentJson,
-      toc: generateTableOfContents(contentJson),
-    };
+): Promise<PostWithToc> {
+  // 可见性、正文 JSON、预渲染结果与目录由同一次 D1 读取，避免跨版本拼接。
+  const html = context.edition
+    ? sql`(select payload from public_editions where post_id=posts.id and kind=${"body:" + getLocale()})`
+    : sql`null`;
+  const row = await context.db.get<{
+    id: number;
+    title: string;
+    slug: string;
+    summary: string | null;
+    readTimeInMinutes: number;
+    publishedAt: number;
+    pinnedAt: number | null;
+    createdAt: number;
+    updatedAt: number;
+    content: string | null;
+    article: string;
+    tags: string;
+    html: string | null;
+  }>(sql`select posts.id, posts.title, posts.slug, posts.summary, posts.read_time_in_minutes as readTimeInMinutes,
+    posts.published_at as publishedAt, posts.pinned_at as pinnedAt, posts.created_at as createdAt,
+    posts.updated_at as updatedAt, posts.public_content_json as content, a.payload as article,
+    ${html} as html,
+    (select json_group_array(json_object('id',t.id,'name',t.name,'createdAt',t.created_at))
+      from post_tags pt join tags t on t.id=pt.tag_id where pt.post_id=posts.id) as tags
+    from posts join public_editions a on a.post_id=posts.id and a.kind='article'
+    where posts.slug=${data.slug} and ${buildPostWhereClause({ publicOnly: true })}`);
+  if (!row) return null;
+  if (context.edition) {
+    if (row.html === null) throw new Error("缺少已发布的正文页面");
+    context.edition.html = row.html;
+  }
+  const { title, toc } = JSON.parse(row.article);
+  return {
+    id: row.id,
+    slug: row.slug,
+    title,
+    toc,
+    status: "published",
+    summary: row.summary,
+    readTimeInMinutes: row.readTimeInMinutes,
+    contentJson: row.content === null ? null : JSON.parse(row.content),
+    publishedAt: new Date(row.publishedAt * 1000),
+    pinnedAt: row.pinnedAt === null ? null : new Date(row.pinnedAt * 1000),
+    createdAt: new Date(row.createdAt * 1000),
+    updatedAt: new Date(row.updatedAt * 1000),
+    tags: JSON.parse(row.tags).map(
+      (tag: { id: number; name: string; createdAt: number }) => ({
+        ...tag,
+        createdAt: new Date(tag.createdAt * 1000),
+      }),
+    ),
   };
-
-  const version = await CacheService.getVersion(context, "posts:detail");
-  const cacheKey = POSTS_CACHE_KEYS.detail(version, data.slug);
-  return await CacheService.get(context, cacheKey, PostWithTocSchema, fetcher, {
-    ttl: "7d",
-  });
 }
 
 export async function getRelatedPosts(
@@ -307,7 +329,12 @@ export async function findPostById(
     context,
     POSTS_CACHE_KEYS.syncHash(post.id),
   );
-  const hasPublicCache = kvHash !== null;
+  const hasPublicCache =
+    post.status === "draft"
+      ? kvHash !== null
+      : !!(await context.db.get(
+          sql`SELECT 1 FROM public_editions WHERE post_id=${post.id} AND kind='article'`,
+        ));
 
   let isSynced: boolean;
   if (post.status === "draft") {
@@ -325,7 +352,7 @@ export async function findPostById(
       pinnedAt: post.pinnedAt,
       readTimeInMinutes: post.readTimeInMinutes,
     });
-    isSynced = dbHash === kvHash;
+    isSynced = hasPublicCache && dbHash === kvHash;
   }
 
   return { ...stripPublicContentJson(post), isSynced, hasPublicCache };
@@ -409,10 +436,17 @@ export async function startPostProcessWorkflow(
   data: StartPostProcessInput,
 ) {
   let publishedAtISO: string | undefined;
+  let expectedHash: string | undefined;
 
   if (data.status === "published") {
-    const post = await PostRepo.findPostById(context.db, data.id);
+    let post = await PostRepo.findPostById(context.db, data.id);
+    if (post && !post.publishedAt) {
+      post = await PostRepo.updatePost(context.db, post.id, {
+        publishedAt: new Date(),
+      });
+    }
     if (post) {
+      publishedAtISO = post.publishedAt?.toISOString();
       const snapshotHash = await calculatePostHash({
         title: post.title,
         contentJson: post.contentJson,
@@ -424,6 +458,7 @@ export async function startPostProcessWorkflow(
         readTimeInMinutes: post.readTimeInMinutes,
       });
 
+      expectedHash = snapshotHash;
       await PostRevisionRepo.insertPostRevision(context.db, {
         postId: post.id,
         reason: "publish",
@@ -450,20 +485,6 @@ export async function startPostProcessWorkflow(
     }
   }
 
-  // Check if we need to auto-set the published date
-  if (data.status === "published") {
-    const post = await PostRepo.findPostById(context.db, data.id);
-    if (post && !post.publishedAt) {
-      const now = new Date();
-      await PostRepo.updatePost(context.db, post.id, {
-        publishedAt: now,
-      });
-      publishedAtISO = now.toISOString();
-    } else if (post?.publishedAt) {
-      publishedAtISO = post.publishedAt.toISOString();
-    }
-  }
-
   const isFuture =
     !!publishedAtISO && isFuturePublishDate(publishedAtISO, data.clientToday);
 
@@ -471,6 +492,7 @@ export async function startPostProcessWorkflow(
     params: {
       postId: data.id,
       isPublished: data.status === "published",
+      expectedHash,
       publishedAt: publishedAtISO,
       isFuturePost: isFuture,
     },

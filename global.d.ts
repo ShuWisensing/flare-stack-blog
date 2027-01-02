@@ -11,6 +11,7 @@ declare global {
   interface PostProcessWorkflowParams {
     postId: number;
     isPublished: boolean;
+    expectedHash?: string;
     publishedAt?: string;
     isFuturePost?: boolean;
   }
