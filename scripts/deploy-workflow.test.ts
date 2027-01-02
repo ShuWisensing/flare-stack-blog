@@ -41,6 +41,9 @@ describe("Cloudflare deploy workflow", () => {
     expect(deployIndexes).toHaveLength(1);
     expect(buildIndexes[0]).toBeGreaterThan(loopEndIndex);
     expect(deployIndexes[0]).toBeGreaterThan(buildIndexes[0]);
+    const index = deployLines.indexOf("bun scripts/prepare-search-index.ts");
+    expect(index).toBeGreaterThan(buildIndexes[0]);
+    expect(index).toBeLessThan(deployIndexes[0]);
     expect(deployStep).not.toMatch(/continue-on-error|\|\|\s*true/);
   });
 });

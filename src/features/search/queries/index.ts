@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { getIndexVersionFn } from "../api/search.api";
+import type { SearchQueryInput } from "../search.schema";
 
 export const SEARCH_KEYS = {
   all: ["search"] as const,
@@ -9,8 +10,11 @@ export const SEARCH_KEYS = {
   meta: ["search", "meta"] as const,
 
   // Child keys (functions for specific queries)
-  results: (query: string, version: string) =>
-    ["search", "results", query, version] as const,
+  results: (
+    query: string,
+    version: string,
+    category?: SearchQueryInput["category"],
+  ) => ["search", "results", query, version, category] as const,
 };
 
 export const searchMetaQuery = queryOptions({
@@ -18,12 +22,16 @@ export const searchMetaQuery = queryOptions({
   queryFn: () => getIndexVersionFn(),
 });
 
-export const searchDocsQueryOptions = (query: string, version: string) =>
+export const searchDocsQueryOptions = (
+  query: string,
+  version: string,
+  category?: SearchQueryInput["category"],
+) =>
   queryOptions({
-    queryKey: SEARCH_KEYS.results(query, version),
+    queryKey: SEARCH_KEYS.results(query, version, category),
     queryFn: async () => {
       const res = await apiClient.search.$get({
-        query: { q: query, v: version },
+        query: { q: query, v: version, category },
       });
       if (!res.ok) throw new Error("Failed to search");
       return res.json();

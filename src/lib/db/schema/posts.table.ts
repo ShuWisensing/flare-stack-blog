@@ -7,6 +7,7 @@ import {
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
+import type { Paper } from "@/features/research/papers";
 import { createdAt, id, updatedAt } from "./helper";
 
 export const POST_STATUSES = ["draft", "published"] as const;
@@ -35,6 +36,14 @@ export const PostsTable = sqliteTable(
     index("created_at_idx").on(table.createdAt),
   ],
 );
+
+export const PaperRecordsTable = sqliteTable("paper_records", {
+  postId: integer("post_id")
+    .primaryKey()
+    .references(() => PostsTable.id, { onDelete: "cascade" }),
+  record: text("record", { mode: "json" }).$type<Paper>().notNull(),
+  updatedAt,
+});
 
 export const TagsTable = sqliteTable("tags", {
   id,

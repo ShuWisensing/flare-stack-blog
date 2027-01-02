@@ -20,8 +20,11 @@ import { Route as UserSubmitFriendLinkRouteImport } from './routes/_user/submit-
 import { Route as UserProfileRouteImport } from './routes/_user/profile'
 import { Route as PublicUnsubscribeRouteImport } from './routes/_public/unsubscribe'
 import { Route as PublicSearchRouteImport } from './routes/_public/search'
+import { Route as PublicReadingRouteImport } from './routes/_public/reading'
+import { Route as PublicRadarRouteImport } from './routes/_public/radar'
 import { Route as PublicProjectsRouteImport } from './routes/_public/projects'
 import { Route as PublicPostsRouteImport } from './routes/_public/posts'
+import { Route as PublicPapersRouteImport } from './routes/_public/papers'
 import { Route as PublicFriendLinksRouteImport } from './routes/_public/friend-links'
 import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email'
 import { Route as AuthResetLinkRouteImport } from './routes/_auth/reset-link'
@@ -92,6 +95,16 @@ const PublicSearchRoute = PublicSearchRouteImport.update({
   path: '/search',
   getParentRoute: () => PublicRouteRoute,
 } as any)
+const PublicReadingRoute = PublicReadingRouteImport.update({
+  id: '/reading',
+  path: '/reading',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
+const PublicRadarRoute = PublicRadarRouteImport.update({
+  id: '/radar',
+  path: '/radar',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
 const PublicProjectsRoute = PublicProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -100,6 +113,11 @@ const PublicProjectsRoute = PublicProjectsRouteImport.update({
 const PublicPostsRoute = PublicPostsRouteImport.update({
   id: '/posts',
   path: '/posts',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
+const PublicPapersRoute = PublicPapersRouteImport.update({
+  id: '/papers',
+  path: '/papers',
   getParentRoute: () => PublicRouteRoute,
 } as any)
 const PublicFriendLinksRoute = PublicFriendLinksRouteImport.update({
@@ -198,8 +216,11 @@ export interface FileRoutesByFullPath {
   '/reset-link': typeof AuthResetLinkRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/friend-links': typeof PublicFriendLinksRoute
+  '/papers': typeof PublicPapersRoute
   '/posts': typeof PublicPostsRoute
   '/projects': typeof PublicProjectsRoute
+  '/radar': typeof PublicRadarRoute
+  '/reading': typeof PublicReadingRoute
   '/search': typeof PublicSearchRoute
   '/unsubscribe': typeof PublicUnsubscribeRoute
   '/profile': typeof UserProfileRoute
@@ -225,8 +246,11 @@ export interface FileRoutesByTo {
   '/reset-link': typeof AuthResetLinkRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/friend-links': typeof PublicFriendLinksRoute
+  '/papers': typeof PublicPapersRoute
   '/posts': typeof PublicPostsRoute
   '/projects': typeof PublicProjectsRoute
+  '/radar': typeof PublicRadarRoute
+  '/reading': typeof PublicReadingRoute
   '/search': typeof PublicSearchRoute
   '/unsubscribe': typeof PublicUnsubscribeRoute
   '/profile': typeof UserProfileRoute
@@ -258,8 +282,11 @@ export interface FileRoutesById {
   '/_auth/reset-link': typeof AuthResetLinkRoute
   '/_auth/verify-email': typeof AuthVerifyEmailRoute
   '/_public/friend-links': typeof PublicFriendLinksRoute
+  '/_public/papers': typeof PublicPapersRoute
   '/_public/posts': typeof PublicPostsRoute
   '/_public/projects': typeof PublicProjectsRoute
+  '/_public/radar': typeof PublicRadarRoute
+  '/_public/reading': typeof PublicReadingRoute
   '/_public/search': typeof PublicSearchRoute
   '/_public/unsubscribe': typeof PublicUnsubscribeRoute
   '/_user/profile': typeof UserProfileRoute
@@ -289,8 +316,11 @@ export interface FileRouteTypes {
     | '/reset-link'
     | '/verify-email'
     | '/friend-links'
+    | '/papers'
     | '/posts'
     | '/projects'
+    | '/radar'
+    | '/reading'
     | '/search'
     | '/unsubscribe'
     | '/profile'
@@ -316,8 +346,11 @@ export interface FileRouteTypes {
     | '/reset-link'
     | '/verify-email'
     | '/friend-links'
+    | '/papers'
     | '/posts'
     | '/projects'
+    | '/radar'
+    | '/reading'
     | '/search'
     | '/unsubscribe'
     | '/profile'
@@ -348,8 +381,11 @@ export interface FileRouteTypes {
     | '/_auth/reset-link'
     | '/_auth/verify-email'
     | '/_public/friend-links'
+    | '/_public/papers'
     | '/_public/posts'
     | '/_public/projects'
+    | '/_public/radar'
+    | '/_public/reading'
     | '/_public/search'
     | '/_public/unsubscribe'
     | '/_user/profile'
@@ -456,6 +492,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicSearchRouteImport
       parentRoute: typeof PublicRouteRoute
     }
+    '/_public/reading': {
+      id: '/_public/reading'
+      path: '/reading'
+      fullPath: '/reading'
+      preLoaderRoute: typeof PublicReadingRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
+    '/_public/radar': {
+      id: '/_public/radar'
+      path: '/radar'
+      fullPath: '/radar'
+      preLoaderRoute: typeof PublicRadarRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
     '/_public/projects': {
       id: '/_public/projects'
       path: '/projects'
@@ -468,6 +518,13 @@ declare module '@tanstack/react-router' {
       path: '/posts'
       fullPath: '/posts'
       preLoaderRoute: typeof PublicPostsRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
+    '/_public/papers': {
+      id: '/_public/papers'
+      path: '/papers'
+      fullPath: '/papers'
+      preLoaderRoute: typeof PublicPapersRouteImport
       parentRoute: typeof PublicRouteRoute
     }
     '/_public/friend-links': {
@@ -614,8 +671,11 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 
 interface PublicRouteRouteChildren {
   PublicFriendLinksRoute: typeof PublicFriendLinksRoute
+  PublicPapersRoute: typeof PublicPapersRoute
   PublicPostsRoute: typeof PublicPostsRoute
   PublicProjectsRoute: typeof PublicProjectsRoute
+  PublicRadarRoute: typeof PublicRadarRoute
+  PublicReadingRoute: typeof PublicReadingRoute
   PublicSearchRoute: typeof PublicSearchRoute
   PublicUnsubscribeRoute: typeof PublicUnsubscribeRoute
   PublicIndexRoute: typeof PublicIndexRoute
@@ -624,8 +684,11 @@ interface PublicRouteRouteChildren {
 
 const PublicRouteRouteChildren: PublicRouteRouteChildren = {
   PublicFriendLinksRoute: PublicFriendLinksRoute,
+  PublicPapersRoute: PublicPapersRoute,
   PublicPostsRoute: PublicPostsRoute,
   PublicProjectsRoute: PublicProjectsRoute,
+  PublicRadarRoute: PublicRadarRoute,
+  PublicReadingRoute: PublicReadingRoute,
   PublicSearchRoute: PublicSearchRoute,
   PublicUnsubscribeRoute: PublicUnsubscribeRoute,
   PublicIndexRoute: PublicIndexRoute,

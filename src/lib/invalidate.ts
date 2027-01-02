@@ -110,6 +110,7 @@ export async function purgePostCDNCache(env: Env, slug: string) {
       "/api/posts", // 列表 API（复数）
       "/search", // 搜索页面
       "/api/search", // 搜索 API
+      "/feeds/", // 长期追踪的独立订阅
     ],
   });
 }

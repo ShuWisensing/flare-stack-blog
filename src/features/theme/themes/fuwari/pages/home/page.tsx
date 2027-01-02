@@ -1,172 +1,144 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
-import { useViewCounts } from "@/features/pageview/queries";
+import { ArrowUpRight, BookMarked, Clock3, Pin } from "lucide-react";
 import type { PostItem } from "@/features/posts/schema/posts.schema";
-import type { PostCategoryId } from "@/features/posts/utils/category";
-import { getPostCategory } from "@/features/posts/utils/category";
+import {
+  getPostCategory,
+  PAPER_TAG_NAME,
+  type PostCategoryId,
+  TRACKING_POST_TITLES,
+} from "@/features/posts/utils/category";
+import { getProjects } from "@/features/projects/projects.data";
 import type { HomePageProps } from "@/features/theme/contract/pages";
-import { PostCard } from "../../components/post-card";
+import { m } from "@/paraglide/messages";
+import { Intro } from "./intro";
+import { noteCovers } from "./note-figure";
+import { Radar } from "./radar";
+import { SectionHeading } from "./section-heading";
 
-const HOME_SECTION_POST_TARGET = 3;
-
-interface HomeSection {
-  title: string;
-  description: string;
-  category: PostCategoryId;
-  posts: Array<PostItem>;
+function sectionPosts(
+  category: PostCategoryId,
+  posts: PostItem[],
+  pinned: PostItem[],
+) {
+  const top = pinned.filter((post) => getPostCategory(post) === category);
+  const slugs = new Set(top.map((post) => post.slug));
+  const target = category === "tracking" ? TRACKING_POST_TITLES.length : 3;
+  const regular = posts.filter(
+    (post) => !slugs.has(post.slug) && getPostCategory(post) === category,
+  );
+  return [...top, ...regular.slice(0, Math.max(0, target - top.length))];
 }
 
-function buildSectionPosts({
-  category,
-  posts,
-  pinnedPosts,
-}: {
-  category: PostCategoryId;
-  posts: Array<PostItem>;
-  pinnedPosts: Array<PostItem>;
-}) {
-  const categoryPinnedPosts = pinnedPosts.filter(
-    (post) => getPostCategory(post) === category,
+function Note({ post, paper }: { post: PostItem; paper: boolean }) {
+  const cover = paper && noteCovers.get(post.slug);
+  const tags = post.tags?.filter(
+    (tag) => tag.name !== PAPER_TAG_NAME && tag.name !== "置顶",
   );
-  const pinnedSlugs = new Set(categoryPinnedPosts.map((post) => post.slug));
-  const regularPosts = posts.filter((post) => !pinnedSlugs.has(post.slug));
-  const regularLimit = Math.max(
-    0,
-    HOME_SECTION_POST_TARGET - categoryPinnedPosts.length,
+  const date = post.publishedAt?.toISOString().slice(0, 10);
+  return (
+    <article className="libre-note">
+      {cover && (
+        <svg
+          className={`libre-figure ${cover.tone}`}
+          viewBox="0 0 160 108"
+          fill="none"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <cover.Figure />
+        </svg>
+      )}
+      <div className="min-w-0">
+        <div className="libre-metadata">
+          {post.pinnedAt && (
+            <Pin size={14} aria-label={m.home_pinned_posts()} />
+          )}
+          {date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}
+          {tags?.slice(0, 2).map((tag) => (
+            <Link key={tag.id} to="/posts" search={{ tagName: tag.name }}>
+              {tag.name}
+            </Link>
+          ))}
+          <span>
+            <Clock3 aria-hidden="true" size={13} />
+            {m.read_time({ count: post.readTimeInMinutes })}
+          </span>
+        </div>
+        <h3>
+          <Link
+            to="/post/$slug"
+            params={{ slug: post.slug }}
+            title={post.title}
+          >
+            {cover ? cover.title() : post.title}
+          </Link>
+        </h3>
+        {post.summary && <p>{post.summary}</p>}
+      </div>
+    </article>
   );
+}
 
-  return [...categoryPinnedPosts, ...regularPosts.slice(0, regularLimit)];
+function Notes({ posts, paper }: { posts: PostItem[]; paper: boolean }) {
+  return (
+    <section>
+      <SectionHeading
+        title={paper ? m.research_selected() : m.research_practice()}
+        english={paper ? "Selected Notes" : "In Practice"}
+        section={paper ? "paper" : "practice"}
+      />
+      {posts.map((post) => (
+        <Note post={post} paper={paper} key={post.slug} />
+      ))}
+      {posts.length === 0 && <p className="py-6">{m.posts_no_posts()}</p>}
+    </section>
+  );
+}
+
+function Projects() {
+  return (
+    <section>
+      <SectionHeading
+        title={m.projects_title()}
+        english="Open Source"
+        section="projects"
+      />
+      {getProjects().map((project) => (
+        <a
+          key={project.id}
+          className="libre-repo"
+          href={project.url}
+          target="_blank"
+          rel="noreferrer"
+          title={project.description}
+        >
+          <BookMarked size={16} aria-hidden="true" />
+          <span>{project.name}</span>
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
+      ))}
+    </section>
+  );
 }
 
 export function HomePage({
-  pinnedPosts,
-  popularPosts,
+  pinnedPosts = [],
   trackingPosts,
   paperPosts,
   practicePosts,
 }: HomePageProps) {
-  const delayOffset = 50;
-
-  const popularSlugs = useMemo(
-    () => new Set((popularPosts ?? []).map((post) => post.slug)),
-    [popularPosts],
-  );
-  const pinnedSlugs = useMemo(
-    () => new Set((pinnedPosts ?? []).map((post) => post.slug)),
-    [pinnedPosts],
-  );
-
-  const sections: Array<HomeSection> = useMemo(
-    () => {
-      const pinned = pinnedPosts ?? [];
-
-      return [
-        {
-          title: "长期追踪",
-          description: "持续更新 AI 技术新闻与无线感知前沿。",
-          category: "tracking",
-          posts: buildSectionPosts({
-            category: "tracking",
-            posts: trackingPosts,
-            pinnedPosts: pinned,
-          }),
-        },
-        {
-          title: "论文阅读",
-          description: "围绕模型、方法和研究趋势整理阅读笔记。",
-          category: "paper",
-          posts: buildSectionPosts({
-            category: "paper",
-            posts: paperPosts,
-            pinnedPosts: pinned,
-          }),
-        },
-        {
-          title: "技术实践",
-          description: "记录工程经验、工具链实践和项目复盘。",
-          category: "practice",
-          posts: buildSectionPosts({
-            category: "practice",
-            posts: practicePosts,
-            pinnedPosts: pinned,
-          }),
-        },
-      ];
-    },
-    [paperPosts, pinnedPosts, practicePosts, trackingPosts],
-  );
-
-  const allSlugs = useMemo(() => {
-    return [
-      ...new Set(
-        sections.flatMap((section) => section.posts.map((post) => post.slug)),
-      ),
-    ];
-  }, [sections]);
-  const { data: viewCounts, isPending: isPendingViewCounts } =
-    useViewCounts(allSlugs);
-
   return (
-    <div className="mt-8 flex flex-col gap-5 md:mt-10 md:gap-8 lg:mt-12">
-      {sections.map((section, sectionIndex) => (
-        <section key={section.category} className="flex flex-col gap-3">
-          <div
-            className="fuwari-onload-animation fuwari-card-base px-5 py-4 md:px-6 md:py-5"
-            style={{
-              animationDelay: `calc(var(--fuwari-content-delay) + ${sectionIndex * delayOffset}ms)`,
-            }}
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="min-w-0">
-                <h2 className="text-2xl font-bold text-black/90 dark:text-white/90">
-                  {section.title}
-                </h2>
-                <p className="mt-1 max-w-2xl text-sm leading-6 fuwari-text-50">
-                  {section.description}
-                </p>
-              </div>
-              <Link
-                to="/posts"
-                search={{ category: section.category }}
-                className="fuwari-btn-regular h-10 w-full shrink-0 rounded-lg px-4 text-sm font-bold sm:w-auto"
-              >
-                查看全部
-              </Link>
-            </div>
-          </div>
-
-          {section.posts.length > 0 ? (
-            <div className="flex flex-col rounded-(--fuwari-radius-large) bg-(--fuwari-card-bg) py-1 md:py-0 md:bg-transparent md:gap-4">
-              {section.posts.map((post, postIndex) => (
-                <div
-                  key={post.slug}
-                  className="fuwari-onload-animation"
-                  style={{
-                    animationDelay: `calc(var(--fuwari-content-delay) + ${
-                      (sectionIndex + postIndex + 1) * delayOffset
-                    }ms)`,
-                  }}
-                >
-                  <PostCard
-                    post={post}
-                    pinned={pinnedSlugs.has(post.slug)}
-                    popular={
-                      !pinnedSlugs.has(post.slug) && popularSlugs.has(post.slug)
-                    }
-                    views={viewCounts?.[post.slug]}
-                    isLoadingViews={isPendingViewCounts}
-                  />
-                  <div className="border-t border-dashed mx-6 border-black/10 dark:border-white/15 last:border-t-0 md:hidden" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="fuwari-card-base px-6 py-8 text-sm fuwari-text-50">
-              暂无{section.title}文章
-            </div>
-          )}
-        </section>
-      ))}
-    </div>
+    <>
+      <Intro />
+      <div className="libre-index">
+        <Notes posts={sectionPosts("paper", paperPosts, pinnedPosts)} paper />
+        <Radar posts={sectionPosts("tracking", trackingPosts, pinnedPosts)} />
+        <Notes
+          posts={sectionPosts("practice", practicePosts, pinnedPosts)}
+          paper={false}
+        />
+        <Projects />
+      </div>
+    </>
   );
 }

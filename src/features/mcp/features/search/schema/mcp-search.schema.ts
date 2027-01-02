@@ -20,9 +20,16 @@ export const McpSearchPostSchema = z.object({
 });
 
 export const McpSearchMatchSchema = z.object({
-  contentSnippet: z.string().describe("Matched body snippet."),
-  summary: z.string().describe("Matched summary snippet."),
-  title: z.string().describe("Matched title snippet."),
+  contentSnippet: z.string().nullable().describe("Matched body snippet."),
+  summary: z.string().nullable().describe("Matched summary snippet."),
+  title: z.string().nullable().describe("Matched title snippet."),
+  sections: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      snippet: z.string().nullable(),
+    }),
+  ),
 });
 
 export const McpSearchResultItemSchema = z.object({

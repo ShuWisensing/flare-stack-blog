@@ -142,6 +142,7 @@ jobs:
             sleep $((attempt * 10))
           done
           bun run build
+          bun scripts/prepare-search-index.ts
           bun run deploy
 
       - name: Purge Cloudflare CDN Cache

@@ -1,81 +1,65 @@
-import { ClientOnly, Link } from "@tanstack/react-router";
-import { Calendar, Edit, Tag } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowUpRight, Clock3 } from "lucide-react";
 import type { PostItem } from "@/features/posts/schema/posts.schema";
-import { cn, formatDate } from "@/lib/utils";
+import { PAPER_TAG_NAME } from "@/features/posts/utils/category";
 import { m } from "@/paraglide/messages";
 
 interface PostMetaProps {
   post: PostItem;
-  className?: string;
+  citation?: string;
+  sources: { label: string; href: string }[];
 }
 
-export function PostMeta({ post, className }: PostMetaProps) {
-  const published = post.publishedAt;
-  const updated = post.updatedAt;
-  const isUpdated = Boolean(
-    published && updated && published.getTime() !== updated.getTime(),
+export function PostMeta({ post, citation, sources }: PostMetaProps) {
+  const published = post.publishedAt?.toISOString().slice(0, 10);
+  const updated = post.updatedAt.toISOString().slice(0, 10);
+  const tags = post.tags?.filter(
+    ({ name }) =>
+      name !== PAPER_TAG_NAME && name !== "置顶" && name !== "长期追踪",
   );
-
   return (
-    <div
-      className={cn(
-        "flex flex-wrap text-black/50 dark:text-white/40 items-center gap-4 gap-x-4 gap-y-2",
-        className,
-      )}
-    >
-      {/* Publish date */}
-      <div className="flex items-center">
-        <div className="fuwari-meta-icon">
-          <Calendar strokeWidth={1.5} size={20} />
-        </div>
-        <span className="text-sm font-medium fuwari-text-50">
-          <ClientOnly fallback="-">{formatDate(published)}</ClientOnly>
-        </span>
-      </div>
-
-      {/* Update date */}
-      {isUpdated && (
-        <div className="flex items-center">
-          <div className="fuwari-meta-icon">
-            <Edit strokeWidth={1.5} size={20} />
-          </div>
-          <span className="text-sm font-medium fuwari-text-50">
-            <ClientOnly fallback="-">{formatDate(updated)}</ClientOnly>
-          </span>
-        </div>
-      )}
-
-      {/* Categories / Tags */}
-      {/* We combine them like tags since blog-cms schema uses tags for categorization */}
-      <div className="flex items-center">
-        <div className="fuwari-meta-icon">
-          <Tag strokeWidth={1.5} size={20} />
-        </div>
-        <div className="flex flex-row flex-nowrap items-center gap-x-1.5">
-          {post.tags && post.tags.length > 0 ? (
-            post.tags.map((tag, i) => (
-              <span key={tag.name} className="flex items-center">
-                {i > 0 && (
-                  <span className="mx-1.5 text-(--fuwari-meta-divider) text-sm">
-                    /
-                  </span>
-                )}
-                <Link
-                  to="/posts"
-                  search={{ tagName: tag.name }}
-                  className="transition fuwari-text-50 text-sm font-medium hover:text-(--fuwari-primary) whitespace-nowrap"
+    <>
+      {(citation || sources.length > 0) && (
+        <div className="reader-sources">
+          {citation && <span>{citation}</span>}
+          {sources.length > 0 && (
+            <div aria-label={m.reader_links()} role="group">
+              {sources.map(({ href, label }) => (
+                <a
+                  href={href}
+                  key={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={href}
                 >
-                  {tag.name}
-                </Link>
-              </span>
-            ))
-          ) : (
-            <span className="transition fuwari-text-50 text-sm font-medium">
-              {m.post_no_tags()}
-            </span>
+                  {label} <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+              ))}
+            </div>
           )}
         </div>
+      )}
+      <div className="libre-metadata reader-meta">
+        {published && (
+          <time dateTime={published}>
+            {m.post_published_at()} {published.replaceAll("-", ".")}
+          </time>
+        )}
+        {published && updated > published && (
+          <time dateTime={updated}>
+            {m.post_last_updated()} {updated.replaceAll("-", ".")}
+          </time>
+        )}
+        <span>
+          <Clock3 size={14} aria-hidden="true" />
+          {m.read_time({ count: post.readTimeInMinutes })}
+        </span>
+        {tags?.map((tag) => (
+          <Link key={tag.id} to="/posts" search={{ tagName: tag.name }}>
+            #{tag.name}
+          </Link>
+        ))}
       </div>
-    </div>
+    </>
   );
 }

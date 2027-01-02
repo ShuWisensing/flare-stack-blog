@@ -1,6 +1,7 @@
-import { insert, search as oramaSearch, remove } from "@orama/orama";
+import { getByID, insert, search as oramaSearch, remove } from "@orama/orama";
 import { and, eq, lte } from "drizzle-orm";
-import { convertToPlainText } from "@/features/posts/utils/content";
+import { getPostCategory } from "@/features/posts/utils/category";
+import { convertToPlainText, slugify } from "@/features/posts/utils/content";
 import { createMyDb } from "@/features/search/model/schema";
 import {
   getOramaDb,
@@ -18,16 +19,71 @@ import {
 } from "@/features/search/utils/search.utils";
 import { PostsTable } from "@/lib/db/schema";
 
-export const CONTENT_SLICE = 10000;
 export const SNIPPET_SLICE = 200;
 export const SNIPPET_CONTEXT = 60;
-export const SCAN_LIMIT = CONTENT_SLICE;
+export const SCAN_LIMIT = 10000;
 export const FUZZY_MAX_DISTANCE = 1;
+
+type Section = { id: string; text: string; offset: number };
+
+export function indexDocument(data: UpsertSearchDocInput) {
+  const sections: Section[] = [];
+  const blocks: string[] = [];
+  let offset = 0;
+  for (const node of data.contentJson?.content ?? []) {
+    const text = convertToPlainText(node);
+    if (!text) continue;
+    if (node.type === "heading")
+      sections.push({ id: slugify(text), text, offset });
+    blocks.push(text);
+    offset += text.length + 1;
+  }
+  const content = blocks.join("\n");
+  return {
+    id: String(data.id),
+    slug: data.slug,
+    title: data.title,
+    category: getPostCategory({
+      title: data.title,
+      tags: (data.tags ?? []).map((name) => ({ name })),
+    }),
+    tags: data.tags ?? [],
+    summary: data.summary?.trim()
+      ? data.summary
+      : content.slice(0, SNIPPET_SLICE),
+    content,
+    sections,
+  };
+}
+
+function sectionHits(
+  { content, sections }: ReturnType<typeof indexDocument>,
+  query: string,
+) {
+  const results = [];
+  const needle = query.toLowerCase();
+  for (const [i, { id, text, offset }] of sections.entries()) {
+    const body = content.slice(offset, sections[i + 1]?.offset);
+    if (!body.toLowerCase().includes(needle)) continue;
+    results.push({
+      id,
+      text,
+      snippet: buildSnippet({
+        text: body,
+        terms: [query],
+        fallbackTerm: query,
+      }),
+    });
+    if (results.length === 3) break;
+  }
+  return results;
+}
 
 export async function search(context: DbContext, data: SearchQueryInput) {
   const db = await getOramaDb(context.env);
   const result = await oramaSearch(db, {
     term: data.q,
+    where: data.category ? { category: { eq: data.category } } : undefined,
     limit: Math.min(data.limit, 25),
   });
 
@@ -62,6 +118,10 @@ export async function search(context: DbContext, data: SearchQueryInput) {
         title: titleHighlight,
         summary: summaryHighlight,
         contentSnippet: contentHighlight,
+        sections: sectionHits(
+          document as ReturnType<typeof indexDocument>,
+          data.q,
+        ),
       },
     };
   });
@@ -71,29 +131,10 @@ export async function upsert(
   context: { env: Env },
   data: UpsertSearchDocInput,
 ) {
-  const db = await getOramaDb(context.env);
+  const db = await getOramaDb(context.env, "write");
 
-  try {
-    await remove(db, data.id.toString());
-  } catch {}
-
-  const plain = convertToPlainText(data.contentJson ?? null);
-  const content =
-    plain.length > CONTENT_SLICE ? plain.slice(0, CONTENT_SLICE) : plain;
-  const summary =
-    data.summary && data.summary.trim().length > 0
-      ? data.summary
-      : content.slice(0, SNIPPET_SLICE);
-
-  await insert(db, {
-    id: data.id.toString(),
-    slug: data.slug,
-    title: data.title,
-    summary,
-    content,
-    tags: data.tags ?? [],
-  });
-
+  if (getByID(db, String(data.id))) await remove(db, String(data.id));
+  await insert(db, indexDocument(data));
   await persistOramaDb(context.env, db);
   return { id: data.id };
 }
@@ -131,24 +172,10 @@ export async function rebuildIndex(context: DbContext) {
 
   for (const post of posts) {
     if (!post.title || !post.slug) continue;
-    const plain = convertToPlainText(post.contentJson);
-    const content =
-      plain.length > CONTENT_SLICE ? plain.slice(0, CONTENT_SLICE) : plain;
-    const summary =
-      post.summary && post.summary.trim().length > 0
-        ? post.summary
-        : content.slice(0, SNIPPET_SLICE);
-
-    const tags = post.postTags.map((pt) => pt.tag.name);
-
-    await insert(searchDb, {
-      id: post.id.toString(),
-      title: post.title,
-      slug: post.slug,
-      tags,
-      summary,
-      content,
-    });
+    await insert(
+      searchDb,
+      indexDocument({ ...post, tags: post.postTags.map((pt) => pt.tag.name) }),
+    );
   }
 
   await persistOramaDb(env, searchDb);

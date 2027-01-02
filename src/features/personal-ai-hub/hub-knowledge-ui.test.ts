@@ -161,3 +161,130 @@ it("manual notes are submitted once and evidence stays visible before confirmati
   ).toEqual([{ id: "c1", version: 1 }]);
   client.clear();
 });
+
+import Assistant from "@/features/theme/themes/fuwari/pages/assistant";
+import { PaperCard } from "@/features/theme/themes/fuwari/pages/paper-tools";
+
+const research = vi.hoisted(() => ({
+  editPaperFn: vi.fn(),
+  listHubWorkspacesFn: vi.fn(),
+  createHubConversationFn: vi.fn(),
+  submitHubTurnFn: vi.fn(),
+  usageSettingsFn: vi.fn(),
+  queryPersonalAiHubKnowledgeBaseFn: vi.fn(),
+  getHubTurnFn: vi.fn(),
+  listHubMessagesFn: vi.fn(),
+}));
+vi.mock("./api/hub-chat.admin.api", () => research);
+vi.mock("./api/personal-ai-hub.admin.api", () => research);
+vi.mock("@/features/research/catalog.api", () => ({
+  researchMemorySettingsFn: research.usageSettingsFn,
+  editPaperFn: research.editPaperFn,
+  paperQuery: { queryKey: ["research", "papers"] },
+}));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: string }) =>
+    createElement("span", null, children),
+}));
+
+it("管理员明确选择工作区才生成，拒绝记忆注入，查重结果不发送，只展示本轮草稿", async () => {
+  const ok = (data: unknown) => ({ data, error: null });
+  const full = {
+    title: "公开笔记",
+    url: "https://site.test/post/note",
+    text: "已选择的公开段落",
+  };
+  research.listHubWorkspacesFn.mockResolvedValue(
+    ok({ items: [{ id: "local", name: "本地项目", available: true }] }),
+  );
+  research.queryPersonalAiHubKnowledgeBaseFn.mockResolvedValue(
+    ok({ recall_items: [{ title: "Wiki 命中", text: "私有查重结果" }] }),
+  );
+  research.usageSettingsFn
+    .mockResolvedValueOnce(ok({ enabled: true }))
+    .mockResolvedValueOnce(ok({ enabled: false }));
+  research.createHubConversationFn.mockResolvedValue(
+    ok({ conversation: { id: "c" } }),
+  );
+  research.submitHubTurnFn.mockResolvedValue(ok({ turn_id: "current" }));
+  research.getHubTurnFn
+    .mockRejectedValueOnce(new Error("本机连接中断"))
+    .mockResolvedValue(ok({ state: "completed" }));
+  research.listHubMessagesFn.mockResolvedValue(
+    ok({
+      items: [
+        { turn_id: "other", role: "assistant", content_md: "其他草稿" },
+        { turn_id: "current", role: "assistant", content_md: "当前草稿 [1]" },
+      ],
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(Assistant, { materials: [full], full }),
+    ),
+  );
+  fireEvent.click(screen.getByText(/研究助手/));
+  await screen.findByRole("option", { name: "本地项目" });
+  fireEvent.click(screen.getByRole("button", { name: /检索本地 Wiki/ }));
+  await screen.findByText(/Wiki 命中/);
+  expect(research.createHubConversationFn).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("选择工作区"), {
+    target: { value: "local" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认并生成一次" }));
+  await screen.findByText(/该工作区会注入项目记忆/);
+  expect(research.createHubConversationFn).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "确认并生成一次" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重查本轮状态" }));
+  await screen.findByText("当前草稿 [1]");
+  expect(screen.queryByText("其他草稿")).toBeNull();
+  expect(research.submitHubTurnFn).toHaveBeenCalledTimes(1);
+  const { question } = research.submitHubTurnFn.mock.calls[0][0].data.input;
+  expect(question).toContain(full.text);
+  expect(question).not.toContain("私有查重结果");
+});
+
+it("公开题录编辑不能把空作者保存为 undefined，访客不能编辑", async () => {
+  const client = new QueryClient();
+  const note = {
+    title: "Study",
+    summary: null,
+    slug: "study",
+    id: 23,
+    tags: [],
+    publishedAt: new Date(),
+    record: {
+      title: "Study",
+      authors: ["Author"],
+      short: "RF",
+      venue: "arXiv",
+      year: 2026,
+      arxiv: "2601.10203",
+    },
+  };
+  const view = (admin: boolean) =>
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(PaperCard, {
+        note,
+        author: "Note",
+        domain: "example.org",
+        admin,
+      }),
+    );
+  const { rerender } = render(view(false));
+  expect(screen.queryByText(/维护公开题录/)).toBeNull();
+  rerender(view(true));
+  fireEvent.change(screen.getByLabelText(/英文分号/), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByText("确认并保存到公开论文库"));
+  expect(await screen.findByText(/请填写论文作者/)).toBeTruthy();
+  expect(research.editPaperFn).not.toHaveBeenCalled();
+});

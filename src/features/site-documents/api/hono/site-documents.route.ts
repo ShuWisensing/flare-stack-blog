@@ -1,4 +1,9 @@
 import { Hono } from "hono";
+import { publishedTimeline } from "@/features/research/catalog";
+import { series } from "@/features/research/timeline";
+import { topicFeed } from "@/features/research/topic-feed";
+import { getDb } from "@/lib/db";
+import { serverEnv } from "@/lib/env/server.env";
 import { getExecutionContext } from "@/lib/hono/helper";
 import {
   buildAtomXml,
@@ -11,6 +16,25 @@ import {
 } from "../../service/site-documents.service";
 
 const app = new Hono<{ Bindings: Env }>();
+
+app.get("/feeds/:file", async (c) => {
+  const topic = series.find((t) => t.slug + ".xml" === c.req.param("file"));
+  if (!topic) return c.notFound();
+  const post = await publishedTimeline(getDb(c.env), topic.slug);
+  if (!post) return c.notFound();
+  const rows = post.items;
+  if (!rows.length) return c.text("No dated entries", 422);
+  const env = serverEnv(c.env);
+  const origin =
+    env.ENVIRONMENT === "dev"
+      ? new URL(c.req.url).origin
+      : "https://" + env.DOMAIN;
+  return createCachedResponse(
+    topicFeed(origin, topic.slug, post.title, rows),
+    "application/rss+xml; charset=utf-8",
+    "public, max-age=300",
+  );
+});
 
 type AsyncDocumentBuilder = (
   env: Env,

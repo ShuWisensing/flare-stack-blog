@@ -50,6 +50,23 @@ describe("MediaService", () => {
   // ============================================
   // 上传流程 (Upload Flow)
   // ============================================
+  it("本地预览直接读取 R2，不向自身发起云端缩图请求", async () => {
+    const fetchImage = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected subrequest"));
+    try {
+      const response = await MediaService.handleImageRequest(
+        adminContext.env,
+        "missing-preview.png",
+        new Request("http://127.0.0.1:3000/images/missing-preview.png"),
+      );
+      expect(response.status).toBe(404);
+      expect(fetchImage).not.toHaveBeenCalled();
+    } finally {
+      fetchImage.mockRestore();
+    }
+  });
+
   describe("Upload Flow", () => {
     it("should upload file and create DB record", async () => {
       const file = new File(["fake image content"], "test-image.png", {

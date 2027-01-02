@@ -1,0 +1,661 @@
+/* 仅限公开文章详情，编辑器和首页沿用各自的排版。 */
+.libre-reader {
+  display: grid;
+  grid-template-columns: minmax(0, 47.5rem) minmax(13.5rem, 16rem);
+  column-gap: clamp(3rem, 6vw, 5.5rem);
+  justify-content: space-between;
+  padding-top: 2.65rem;
+  --reader-top: 4.5rem;
+}
+.reader-article,
+.reader-after {
+  grid-column: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reader-article {
+  grid-row: 1;
+  --reader-offset: calc(var(--reader-top) + 1.7rem);
+  scroll-margin-top: var(--reader-offset);
+}
+.reader-trail,
+.reader-trail a,
+.reader-sources,
+.reader-sources div,
+.reader-sources a,
+.reader-tools,
+.reader-tools button,
+.reader-font,
+.reader-progress,
+.reader-rail h2,
+.reader-panel button,
+.reader-zoom-controls {
+  display: flex;
+  align-items: center;
+}
+.reader-trail {
+  gap: 0.6rem;
+  font-size: 0.89rem;
+  color: var(--libre-muted);
+}
+.reader-trail a {
+  gap: 0.5rem;
+}
+.reader-trail a:first-child {
+  color: var(--fuwari-primary);
+}
+.reader-trail a:hover,
+.reader-sources a:hover,
+.reader-related a:hover {
+  color: var(--fuwari-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.reader-article header h1 {
+  scroll-margin-top: var(--reader-offset);
+  margin: 1.35rem 0 0.8rem;
+  font: 700 clamp(1.95rem, 2.55vw, 2.08rem) / 1.38 var(--libre-serif);
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+}
+.reader-original {
+  font: italic 1.18rem / 1.5 var(--libre-serif);
+  color: var(--libre-body);
+  text-wrap: balance;
+}
+.reader-sources {
+  flex-wrap: wrap;
+  gap: 0.6rem 1.3rem;
+  color: var(--libre-body);
+  margin: 0.9rem 0;
+  font-size: 0.94rem;
+}
+.reader-sources div {
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+}
+.reader-sources a {
+  gap: 0.15rem;
+  color: var(--fuwari-primary);
+  font-weight: 600;
+  font-size: 0.87rem;
+}
+.reader-meta {
+  margin: 1.22rem 0 1.5rem;
+  padding-top: 1.05rem;
+  border-top: 1px solid var(--libre-rule);
+  gap: 0.42rem 1rem;
+}
+.reader-brief {
+  font-size: calc(0.98rem + var(--reader-adjust, 0rem));
+  line-height: 1.8;
+  padding: 1.2rem 1.5rem;
+  background: color-mix(
+    in srgb,
+    var(--fuwari-btn-regular-bg) 65%,
+    var(--fuwari-page-bg)
+  );
+  border-inline-start: 3px solid var(--fuwari-primary);
+  border-radius: 0 0.42rem 0.42rem 0;
+  margin-bottom: 2.4rem;
+}
+.reader-brief div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.25em;
+}
+.reader-brief div + div {
+  margin-top: 0.56em;
+}
+.reader-brief dt,
+.reader-brief strong {
+  font-weight: 600;
+  color: var(--fuwari-primary);
+}
+.reader-brief dt {
+  white-space: nowrap;
+  font-size: 0.92em;
+  line-height: 1.95;
+}
+.reader-brief p {
+  margin-top: 0.3em;
+}
+.reader-brief:lang(en) div {
+  grid-template-columns: 6em minmax(0, 1fr);
+}
+
+.reader-rail {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: calc(var(--reader-top) + 2.4rem);
+  align-self: start;
+  min-width: 0;
+  --link: var(--fuwari-primary);
+  font-size: 0.91rem;
+  color: var(--libre-body);
+}
+.reader-tools {
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+.reader-tools button,
+.reader-panel button {
+  min-height: 2.25rem;
+  min-width: 2.25rem;
+  border-radius: 0.35rem;
+  justify-content: center;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+.reader-tools button:hover,
+.reader-panel button:hover {
+  background: var(--fuwari-btn-regular-bg);
+  color: var(--link);
+}
+.reader-font {
+  border: 1px solid var(--libre-rule);
+  border-radius: 0.4rem;
+}
+.reader-font button {
+  font: 600 0.97rem / 1 var(--libre-serif);
+  width: 2.65rem;
+  min-height: 2.08rem;
+}
+.reader-font button + button {
+  font-size: 1.17rem;
+  border-left: 1px solid var(--libre-rule);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.reader-tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.reader-tools .reader-open {
+  display: none;
+}
+.reader-progress {
+  margin: 1.15rem 0 2.05rem;
+  gap: 1rem;
+}
+.reader-progress span {
+  font: 500 0.84rem / 1.25 var(--libre-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+}
+.reader-progress progress {
+  appearance: none;
+  border: none;
+  width: 100%;
+  min-width: 0;
+  height: 3px;
+  background: var(--libre-rule);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.reader-progress progress::-webkit-progress-bar {
+  background: var(--libre-rule);
+}
+.reader-progress progress::-webkit-progress-value {
+  background: var(--link);
+}
+.reader-progress progress::-moz-progress-bar {
+  background: var(--link);
+}
+.reader-rail h2 {
+  gap: 0.6rem;
+  font: 700 1.1rem / 1.5 var(--libre-serif);
+  color: var(--libre-ink);
+  margin-bottom: 0.88rem;
+}
+.reader-rail h2 svg {
+  color: var(--link);
+}
+.reader-outline {
+  position: relative;
+  max-height: calc(100dvh - 19rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.reader-outline a {
+  display: block;
+  position: relative;
+  font-weight: 500;
+  font-size: 0.93rem;
+  line-height: 1.46;
+  padding: 0.53rem 0.5rem;
+  border-inline-start: 2px solid var(--libre-rule);
+  overflow-wrap: anywhere;
+}
+.reader-outline a[data-sub] {
+  font-size: 0.86rem;
+  color: var(--libre-muted);
+  padding-block: 0.42rem;
+}
+.reader-outline a:focus-visible {
+  outline-offset: -2px;
+}
+.reader-outline a:hover,
+.reader-outline a[aria-current] {
+  color: var(--link);
+  border-color: currentColor;
+}
+.reader-outline a[aria-current] {
+  font-weight: 600;
+  background: linear-gradient(
+    to right,
+    var(--fuwari-btn-regular-bg),
+    transparent
+  );
+}
+
+.reader-prose.fuwari-custom-md {
+  --tw-prose-body: color-mix(in srgb, var(--libre-ink) 86%, var(--libre-muted));
+  --tw-prose-headings: var(--libre-ink);
+  --tw-prose-bold: var(--libre-ink);
+  --tw-prose-quotes: var(--libre-body);
+  --tw-prose-counters: var(--libre-muted);
+  font-size: calc(1.09rem + var(--reader-adjust, 0rem));
+  max-width: none;
+  line-height: 1.91;
+  letter-spacing: 0.007em;
+  color: var(--tw-prose-body);
+}
+.reader-prose.fuwari-custom-md :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: var(--reader-offset);
+  font: bold 1.19em / 1.5 var(--libre-serif);
+  color: var(--libre-ink);
+  margin: 1.65em 0 0.68em;
+  text-wrap: pretty;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.reader-prose.fuwari-custom-md :is(h1, h2) {
+  margin-top: 1.9em;
+  font-size: 1.49em;
+  position: relative;
+  padding-inline-start: 0.7em;
+}
+.reader-prose.fuwari-custom-md :is(h1, h2)::before {
+  content: "";
+  position: absolute;
+  top: 0.36em;
+  left: 0;
+  width: 0.14em;
+  height: 0.78em;
+  border-radius: 1px;
+  background: var(--fuwari-primary);
+}
+.reader-prose.fuwari-custom-md :is(h1, h2, h3, h4, h5, h6):hover::after {
+  content: none;
+}
+.reader-prose.fuwari-custom-md > :is(h1, h2, h3, h4):first-child {
+  margin-top: 0;
+}
+.reader-prose.fuwari-custom-md :is(h3, h4, h5, h6) {
+  font-family: var(--libre-sans);
+  font-weight: 600;
+}
+.reader-prose p {
+  margin: 0 0 1em;
+}
+.reader-prose > p:empty {
+  display: none;
+}
+.reader-prose.fuwari-custom-md a:not(.no-styling) {
+  display: inline;
+  text-decoration-style: solid;
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--fuwari-primary) 45%,
+    transparent
+  );
+  border: none;
+}
+.reader-prose.fuwari-custom-md a:not(.no-styling):hover {
+  text-decoration: underline;
+}
+.reader-prose :where(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+.reader-prose li > p {
+  margin: 0.36rem 0;
+}
+.reader-prose blockquote {
+  margin: 1.3em 0;
+  padding-left: 1.24em;
+}
+.reader-prose.fuwari-custom-md blockquote::before {
+  background: var(--fuwari-primary);
+  width: 2px;
+}
+.reader-prose .reader-table {
+  /* 让 KaTeX 的绝对定位辅助文本也随表格一起横向滚动。 */
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.6rem 0;
+  border-block: 1px solid var(--libre-rule);
+  font-variant-numeric: tabular-nums;
+}
+.reader-table table {
+  margin: 0;
+  font-size: 0.9em;
+  line-height: 1.65;
+  min-width: 100%;
+  table-layout: auto;
+}
+.reader-table :is(th, td) {
+  padding: 0.68em 0.86em;
+  min-width: 6.25em;
+  color: inherit;
+  border: 0;
+  vertical-align: middle;
+  text-align: start;
+  overflow-wrap: break-word;
+}
+.reader-table th {
+  font-weight: 600;
+  background: var(--fuwari-btn-regular-bg);
+  color: var(--libre-ink);
+}
+.reader-table tr + tr {
+  border-top: 1px solid var(--libre-rule);
+}
+.reader-table :is(td, th) p {
+  margin: 0;
+}
+
+.reader-prose .tiptap-mathematics-render[data-type="block-math"] {
+  padding: 0.88em 1em;
+  margin: 1.5rem 0;
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--libre-rule) 28%, transparent);
+}
+.reader-prose .tiptap-mathematics-render .katex-display {
+  margin: 0;
+  overflow: visible;
+}
+.reader-prose .tiptap-mathematics-render .katex {
+  position: relative;
+  font-size: 1em;
+}
+.reader-prose .tiptap-mathematics-render[data-type="inline-math"] {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.09em 0;
+}
+.reader-prose figure {
+  margin: 1.9rem 0;
+}
+.reader-prose figure .reader-thumbnail {
+  border: 1px solid var(--libre-rule);
+  border-radius: 0.4rem;
+}
+.reader-prose figcaption {
+  color: var(--libre-muted);
+  font-size: 0.86em;
+  line-height: 1.7;
+  margin: 0.8em auto 0;
+  text-align: center;
+}
+.reader-prose.fuwari-custom-md .expressive-code {
+  border-radius: 0.42rem;
+  box-shadow: none;
+}
+.reader-prose .expressive-code:focus-within button {
+  opacity: 1;
+}
+.reader-after {
+  margin-top: 2.8rem;
+}
+.reader-related,
+.reader-comments {
+  border-top: 1px solid var(--libre-rule);
+  padding: 2rem 0;
+}
+.reader-related h2,
+.reader-comments > div > h2 {
+  font: bold 1.4rem / 1.4 var(--libre-serif);
+}
+.reader-related a {
+  display: flex;
+  align-items: baseline;
+  gap: 1.2em;
+  padding: 0.86em 0;
+  line-height: 1.62;
+}
+.reader-related time {
+  flex: none;
+  color: var(--libre-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.reader-related a + a {
+  border-top: 1px solid var(--libre-rule);
+}
+.reader-comments > div > div > p {
+  color: var(--libre-muted);
+}
+.reader-panel {
+  width: min(32rem, 100%);
+  max-width: none;
+  max-height: 84dvh;
+  border-radius: 0.85rem 0.85rem 0 0;
+  background: var(--fuwari-page-bg);
+  color: var(--libre-ink);
+  margin: auto auto 0;
+  padding: 0;
+}
+.reader-panel::backdrop {
+  background: rgb(10 22 28 / 0.45);
+}
+.reader-panel > div {
+  padding: 1rem 1.3rem calc(1rem + env(safe-area-inset-bottom));
+}
+.reader-panel h2 {
+  justify-content: space-between;
+}
+.reader-panel .reader-outline {
+  max-height: calc(84dvh - 6rem - env(safe-area-inset-bottom));
+}
+.reader-panel .reader-outline a {
+  padding-block: 0.7rem;
+}
+html:has(:is(.reader-panel, .reader-lightbox)[open]) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.libre-reader) {
+    scroll-behavior: auto;
+  }
+}
+
+@media (max-width: 63.99rem), (max-height: 32rem) {
+  .libre-reader {
+    display: block;
+    max-width: 47.5rem;
+    margin: auto;
+    padding-top: 0;
+  }
+  .reader-rail {
+    top: var(--reader-top);
+    padding: 0.44rem 0;
+    display: flex;
+    align-items: center;
+    z-index: 30;
+    background: var(--fuwari-page-bg);
+    gap: 1rem;
+    font-size: 0.86rem;
+  }
+  .reader-tools {
+    display: contents;
+  }
+  .reader-tools button {
+    min-height: 2.2rem;
+  }
+  .reader-tools .reader-open {
+    display: flex;
+    white-space: nowrap;
+  }
+  .reader-tools button span,
+  .reader-sections {
+    display: none;
+  }
+  .reader-progress {
+    order: 1;
+    margin: 0 0 0 auto;
+  }
+  .reader-progress progress {
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+  }
+  .reader-article header {
+    padding-top: 1.55rem;
+  }
+  .reader-article {
+    --reader-offset: calc(var(--reader-top) + 4.25rem);
+  }
+}
+@media (max-width: 47.99rem) {
+  .libre-reader {
+    --reader-top: 3.75rem;
+  }
+  .reader-article header h1 {
+    font-size: 1.77rem;
+    margin: 0.78rem 0 0.55rem;
+    line-height: 1.38;
+  }
+  .reader-original {
+    font-size: 1.025rem;
+    line-height: 1.48;
+  }
+  .reader-sources {
+    gap: 0.38rem 1rem;
+    font-size: 0.85rem;
+  }
+  .reader-meta {
+    margin: 1rem 0 1.2rem;
+    padding-top: 0.8rem;
+    font-size: 0.77rem;
+    gap: 0.35rem 0.78rem;
+  }
+  .reader-brief {
+    font-size: calc(0.92rem + var(--reader-adjust, 0rem));
+    padding: 1rem;
+    margin-bottom: 1.65rem;
+  }
+  .reader-brief div {
+    gap: 0.8em;
+  }
+  .reader-prose.fuwari-custom-md {
+    font-size: calc(1.02rem + var(--reader-adjust, 0rem));
+    line-height: 1.85;
+  }
+  .reader-prose.fuwari-custom-md :is(h1, h2) {
+    font-size: 1.36em;
+  }
+  .reader-related a {
+    flex-direction: column;
+    gap: 0.3em;
+  }
+}
+@media (max-width: 23rem) {
+  .reader-rail {
+    gap: 0.48rem;
+  }
+  .reader-font button {
+    width: 2.2rem;
+  }
+  .reader-brief div {
+    display: block;
+  }
+}
+
+.reader-thumbnail {
+  display: block;
+  position: relative;
+  cursor: zoom-in;
+  width: 100%;
+  overflow: hidden;
+}
+.reader-thumbnail img {
+  width: 100%;
+  height: auto;
+}
+.reader-thumbnail svg {
+  position: absolute;
+  right: 0.6rem;
+  top: 0.6rem;
+  padding: 0.4rem;
+  background: rgb(15 34 38 / 0.78);
+  color: white;
+  border-radius: 5px;
+}
+.reader-lightbox[open] {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: rgb(10 19 23 / 0.95);
+  color: white;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 0;
+  margin: 0;
+}
+.reader-zoom-controls {
+  justify-content: center;
+  gap: 1rem;
+  padding: 0.6rem 0;
+}
+.reader-zoom-controls :is(button, a) {
+  display: flex;
+  min-height: 2.6rem;
+  min-width: 2.6rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  font-size: 0.89rem;
+  cursor: pointer;
+}
+.reader-prose.fuwari-custom-md .reader-zoom-controls a:not(.no-styling) {
+  display: flex;
+  color: inherit;
+  text-decoration: none;
+  background: none;
+}
+.reader-canvas {
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  padding: 1rem;
+}
+.reader-canvas button {
+  margin: auto;
+  cursor: zoom-in;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.reader-canvas img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 7rem);
+  object-fit: contain;
+  margin: auto;
+}
+.reader-canvas[data-expanded="true"] button {
+  max-width: none;
+  cursor: zoom-out;
+}
+.reader-canvas[data-expanded="true"] img {
+  max-height: none;
+  max-width: none;
+  width: max(165vw, 65rem);
+}

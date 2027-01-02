@@ -7,6 +7,11 @@ export interface Project {
   url: string;
   tags: string[];
   monogram: string;
+  note?: { slug: string; title: string };
+}
+
+export function projectsForPost(slug: string) {
+  return getProjects().filter((project) => project.note?.slug === slug);
 }
 
 export function getProjects(): Project[] {
@@ -21,6 +26,10 @@ export function getProjects(): Project[] {
     },
     {
       id: "enterprise-knowledge-base",
+      note: {
+        slug: "enterprise-knowledge-base-rag-practice",
+        title: "企业知识库 RAG 系统实践",
+      },
       name: "Enterprise Knowledge Base",
       description: m.projects_enterprise_knowledge_base_description(),
       url: "https://github.com/TZ-mx/Enterprise_Knowledge_Base",
@@ -29,6 +38,10 @@ export function getProjects(): Project[] {
     },
     {
       id: "chatbi-nanobot",
+      note: {
+        slug: "从qwen-agent到nanobot搭建股票chatbi助手",
+        title: "从Qwen-Agent到Nanobot搭建股票ChatBI助手",
+      },
       name: "ChatBI-nanobot",
       description: m.projects_chatbi_description(),
       url: "https://github.com/TZ-mx/ChatBI-nanobot",
@@ -61,6 +74,10 @@ export function getProjects(): Project[] {
     },
     {
       id: "llm-distillation-finetuning-cases",
+      note: {
+        slug: "llm-distillation-and-finetuning-practice",
+        title: "LLM模型蒸馏与微调实操：Qwen-VL、R1风格推理与Qwen2.5-7B",
+      },
       name: "LLM Fine-Tuning Cases",
       description: m.projects_llm_finetuning_cases_description(),
       url: "https://github.com/TZ-mx/llm-distillation-finetuning-cases",

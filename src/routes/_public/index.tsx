@@ -8,16 +8,21 @@ import {
   popularPostsQuery,
   recentPostsQuery,
 } from "@/features/posts/queries";
+import { TRACKING_POST_TITLES } from "@/features/posts/utils/category";
 import { buildCanonicalUrl, canonicalLink } from "@/lib/seo";
 
 const { recentPostsLimit, popularPostsLimit } = theme.config.home;
+const trackingQuery = categoryPostsQuery(
+  "tracking",
+  TRACKING_POST_TITLES.length,
+);
 
 export const Route = createFileRoute("/_public/")({
   loader: async ({ context }) => {
     const domainPromise = context.queryClient.ensureQueryData(siteDomainQuery);
     await Promise.all([
       context.queryClient.ensureQueryData(recentPostsQuery(recentPostsLimit)),
-      context.queryClient.ensureQueryData(categoryPostsQuery("tracking", 3)),
+      context.queryClient.ensureQueryData(trackingQuery),
       context.queryClient.ensureQueryData(categoryPostsQuery("paper", 3)),
       context.queryClient.ensureQueryData(categoryPostsQuery("practice", 3)),
       domainPromise,
@@ -39,9 +44,7 @@ export const Route = createFileRoute("/_public/")({
 
 function HomeRoute() {
   const { data: posts } = useSuspenseQuery(recentPostsQuery(recentPostsLimit));
-  const { data: trackingPosts } = useSuspenseQuery(
-    categoryPostsQuery("tracking", 3),
-  );
+  const { data: trackingPosts } = useSuspenseQuery(trackingQuery);
   const { data: paperPosts } = useSuspenseQuery(categoryPostsQuery("paper", 3));
   const { data: practicePosts } = useSuspenseQuery(
     categoryPostsQuery("practice", 3),

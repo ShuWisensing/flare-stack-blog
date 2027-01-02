@@ -17,7 +17,12 @@ import { calculatePostHash } from "@/features/posts/utils/sync";
 import { PostAutoSnapshotWorkflow } from "@/features/posts/workflows/post-auto-snapshot";
 import { PostProcessWorkflow } from "@/features/posts/workflows/post-process";
 import * as TagService from "@/features/tags/tags.service";
-import { PostRevisionsTable, PostsTable } from "@/lib/db/schema";
+import {
+  PostRevisionsTable,
+  PostsTable,
+  PostTagsTable,
+  TagsTable,
+} from "@/lib/db/schema";
 import { type Duration, ms } from "@/lib/duration";
 import { unwrap } from "@/lib/errors";
 
@@ -272,6 +277,42 @@ describe("Posts Integration", () => {
   });
 
   describe("Post Pagination (getPostsCursor)", () => {
+    it("首页和归档的长期追踪包含四个专题，技术实践不重复显示", async () => {
+      const context = createTestContext();
+      const topics = [
+        "无线感知前沿",
+        "AI 技术新闻",
+        "具身智能前沿",
+        "自动驾驶前沿",
+      ];
+      for (const [index, title] of [...topics, "工具开发实践"].entries()) {
+        const { id } = await PostService.createEmptyPost(adminContext);
+        await updatePost({
+          id,
+          data: {
+            title,
+            slug: `topic-${index}`,
+            status: "published",
+            publishedAt: new Date("2025-01-01T12:00:00Z"),
+          },
+        });
+      }
+
+      const tracking = await PostService.getPostsCursor(context, {
+        category: "tracking",
+        limit: 4,
+      });
+      const practice = await PostService.getPostsCursor(context, {
+        category: "practice",
+      });
+      expect(tracking.items.map((post) => post.title).sort()).toEqual(
+        topics.sort(),
+      );
+      expect(practice.items.map((post) => post.title)).toEqual([
+        "工具开发实践",
+      ]);
+    });
+
     it("should get posts with cursor pagination", async () => {
       const publicContext = createTestContext();
       const basePublishedAt = new Date("2026-01-01T12:00:00.000Z");
@@ -1567,4 +1608,62 @@ describe("Posts Integration", () => {
       expect(revisions).toHaveLength(1);
     }, 15000);
   });
+});
+
+import { publishedPapers, savePaper } from "@/features/research/catalog";
+
+it("题录只随公开论文展示，编辑可更新，不会把草稿和私有笔记发到论文库", async () => {
+  const ctx = createAdminTestContext();
+  const [post] = await ctx.db
+    .insert(PostsTable)
+    .values({
+      title: "Sample",
+      slug: "sample-paper",
+      status: "published",
+      publishedAt: new Date(),
+    })
+    .returning();
+  const [tag] = await ctx.db
+    .insert(TagsTable)
+    .values({ name: "论文阅读" })
+    .returning();
+  await ctx.db.insert(PostTagsTable).values({ postId: post.id, tagId: tag.id });
+  expect((await publishedPapers(ctx.db))[0].record).toBeNull();
+  const record = {
+    title: "Original",
+    short: "RF",
+    year: 2026,
+    authors: ["Author"],
+    venue: "arXiv",
+    arxiv: "2604.10183v1",
+  };
+  await savePaper(ctx.db, post.id, record);
+  expect(await publishedPapers(ctx.db)).toMatchObject([{ record }]);
+  await ctx.db.update(PostsTable).set({ status: "draft" });
+  expect(await publishedPapers(ctx.db)).toEqual([]);
+});
+
+import { publishedTimeline } from "@/features/research/catalog";
+
+it("时间线和订阅仅返回已到发布时间的专题条目，不下发原文", async () => {
+  const { db } = createAdminTestContext();
+  const slug = "ai-tech-news";
+  await db
+    .insert(PostsTable)
+    .values({ title: "News", slug, status: "draft", publishedAt: new Date() });
+  expect(await publishedTimeline(db, slug)).toBeNull();
+  await db
+    .update(PostsTable)
+    .set({ status: "published", publishedAt: new Date(Date.now() + 100000) });
+  expect(await publishedTimeline(db, slug)).toBeNull();
+  await db
+    .update(PostsTable)
+    .set({ publishedAt: new Date(Date.now() - 100000) });
+  expect(await publishedTimeline(db, slug)).toEqual({
+    slug,
+    title: "News",
+    items: [],
+  });
+  await db.update(PostsTable).set({ slug: "ordinary" });
+  expect(await publishedTimeline(db, "ordinary")).toBeNull();
 });

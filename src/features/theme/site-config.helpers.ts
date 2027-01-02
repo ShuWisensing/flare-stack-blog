@@ -4,9 +4,8 @@ import type { SiteConfig } from "@/features/config/site-config.schema";
 export function getThemePreloadImages(siteConfig: SiteConfig): Array<string> {
   switch (__THEME_NAME__) {
     case "fuwari":
-      return siteConfig.theme.fuwari.homeBg
-        ? [siteConfig.theme.fuwari.homeBg]
-        : [];
+      // 云图仅用于首页，交给首页高优先级图片触发预加载。
+      return [];
     case "default":
       return [
         siteConfig.theme.default.background?.homeImage,

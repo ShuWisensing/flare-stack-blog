@@ -168,7 +168,13 @@ export async function handleImageRequest(
   const isLoop = viaHeader && /image-resizing/.test(viaHeader);
   const wantsOriginal = searchParams.get("original") === "true";
 
-  if (isLoop || wantsOriginal) {
+  // 本地没有 Cloudflare 缩图服务，直接从当前预览实例的 R2 读原图。
+  if (
+    isLoop ||
+    wantsOriginal ||
+    env.ENVIRONMENT === "dev" ||
+    env.ENVIRONMENT === "test"
+  ) {
     return await serveOriginal();
   }
 

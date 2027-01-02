@@ -20,6 +20,7 @@ export const searchSchema = {
   summary: "string",
   content: "string",
   tags: "string[]",
+  category: "enum",
 } as const;
 
 export type MyOramaDB = Orama<typeof searchSchema>;

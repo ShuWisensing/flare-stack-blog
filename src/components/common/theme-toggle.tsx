@@ -1,3 +1,4 @@
+import { useHydrated } from "@tanstack/react-router";
 import { Monitor, Moon, Sun } from "lucide-react";
 import * as React from "react";
 import { flushSync } from "react-dom";
@@ -10,11 +11,13 @@ const themes: Array<UserTheme> = ["light", "dark", "system"];
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { userTheme, setTheme } = useTheme();
+  // 主题保存在浏览器里，首屏标签在水合后再显示本地选择。
+  const displayedTheme = useHydrated() ? userTheme : "system";
   const ref = React.useRef<HTMLButtonElement>(null);
   const themeLabel =
-    userTheme === "light"
+    displayedTheme === "light"
       ? m.theme_light()
-      : userTheme === "dark"
+      : displayedTheme === "dark"
         ? m.theme_dark()
         : m.theme_system();
 

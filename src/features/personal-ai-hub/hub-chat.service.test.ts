@@ -378,3 +378,36 @@ describe("Hub V2 proxy contract", () => {
     expect(result.error?.reason).toBe("GRAPH_SNAPSHOT_CHANGED");
   });
 });
+
+import { researchTurn, wikiMaterial } from "@/features/research/assistant";
+
+it("论文分析只发送选定材料，禁止默认启用记忆、电脑动作和隐式截断", () => {
+  const inputs = [
+    { title: "RF-CMG", text: "六类动作", url: "https://example.org/rf" },
+  ];
+  const request = TurnInput.parse(researchTurn("extract", inputs));
+  expect(request.question).toContain("六类动作");
+  expect(request.knowledge.enabled).toBe(false);
+  expect(request.computer_use).toBeUndefined();
+  expect(request.model_id).toBe("deepseek-flash");
+  expect(() => researchTurn("compare", inputs)).toThrow();
+  expect(() =>
+    researchTurn("extract", [{ ...inputs[0], text: "a".repeat(16500) }]),
+  ).toThrow();
+  const upload = wikiMaterial(inputs[0]);
+  expect(upload.kind).toBe("text");
+  expect(upload.text).toContain("https://example.org/rf");
+  expect(upload.text).toContain("六类动作");
+});
+
+it("实测复核：抽取提示明确要求保留材料已有数值及其条件", () => {
+  const turn = researchTurn("extract", [
+    {
+      title: "RF-CMG",
+      text: "毫米波 ResNet 96.02%",
+      url: "https://example.org/rf",
+    },
+  ]);
+  expect(turn.question).toContain("逐字保留");
+  expect(turn.question).toContain("96.02%");
+});

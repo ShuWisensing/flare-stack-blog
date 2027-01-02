@@ -2,6 +2,9 @@
 @import "tailwindcss";
 @import "@/styles/shared.css";
 @import "./markdown.css";
+@import "./academic.css";
+@import "./reader.css";
+@import "./study.css";
 @plugin "@tailwindcss/typography";
 
 @layer base {
@@ -10,20 +13,20 @@
   }
 
   :root {
-    --fuwari-radius-large: 1rem;
+    --fuwari-radius-large: 0.5rem;
     --fuwari-content-delay: 150ms;
     --fuwari-hue: 250;
     --fuwari-page-width: 75rem;
     --fuwari-toc-width: calc((100vw - var(--fuwari-page-width)) / 2 - 1rem);
 
     /* Light mode */
-    --fuwari-primary: oklch(0.7 0.14 var(--fuwari-hue));
-    --fuwari-primary-hover: oklch(0.65 0.14 var(--fuwari-hue));
-    --fuwari-primary-active: oklch(0.6 0.14 var(--fuwari-hue));
-    --fuwari-page-bg: oklch(0.95 0.01 var(--fuwari-hue));
+    --fuwari-primary: oklch(0.44 0.07 var(--fuwari-hue));
+    --fuwari-primary-hover: oklch(0.39 0.07 var(--fuwari-hue));
+    --fuwari-primary-active: oklch(0.34 0.07 var(--fuwari-hue));
+    --fuwari-page-bg: #fafaf8;
     --fuwari-card-bg: white;
-    --fuwari-btn-content: oklch(0.55 0.12 var(--fuwari-hue));
-    --fuwari-btn-regular-bg: oklch(0.95 0.025 var(--fuwari-hue));
+    --fuwari-btn-content: var(--fuwari-primary);
+    --fuwari-btn-regular-bg: oklch(0.955 0.015 var(--fuwari-hue));
     --fuwari-btn-regular-bg-hover: oklch(0.9 0.05 var(--fuwari-hue));
     --fuwari-btn-regular-bg-active: oklch(0.85 0.08 var(--fuwari-hue));
     --fuwari-btn-plain-bg-hover: oklch(0.95 0.025 var(--fuwari-hue));
@@ -42,9 +45,9 @@
   }
 
   .dark {
-    --fuwari-primary: oklch(0.75 0.14 var(--fuwari-hue));
-    --fuwari-primary-hover: oklch(0.8 0.14 var(--fuwari-hue));
-    --fuwari-primary-active: oklch(0.85 0.14 var(--fuwari-hue));
+    --fuwari-primary: oklch(0.8 0.09 var(--fuwari-hue));
+    --fuwari-primary-hover: oklch(0.85 0.09 var(--fuwari-hue));
+    --fuwari-primary-active: oklch(0.9 0.09 var(--fuwari-hue));
     --fuwari-page-bg: oklch(0.16 0.014 var(--fuwari-hue));
     --fuwari-card-bg: oklch(0.23 0.015 var(--fuwari-hue));
     --fuwari-btn-content: oklch(0.75 0.1 var(--fuwari-hue));

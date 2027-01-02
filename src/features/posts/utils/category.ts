@@ -1,5 +1,3 @@
-import type { PostItem } from "@/features/posts/schema/posts.schema";
-
 export const POST_CATEGORY_IDS = ["tracking", "paper", "practice"] as const;
 
 export type PostCategoryId = (typeof POST_CATEGORY_IDS)[number];
@@ -35,7 +33,12 @@ export const POST_CATEGORY_OPTIONS: Array<PostCategoryOption> = [
   },
 ];
 
-export const TRACKING_POST_TITLES = ["AI 技术新闻", "无线感知前沿"];
+export const TRACKING_POST_TITLES = [
+  "无线感知前沿",
+  "AI 技术新闻",
+  "具身智能前沿",
+  "自动驾驶前沿",
+];
 export const TRACKING_TAG_NAME = "长期追踪";
 export const PAPER_TAG_NAME = "论文阅读";
 
@@ -45,7 +48,10 @@ export function isPostCategoryId(
   return POST_CATEGORY_IDS.some((id) => id === value);
 }
 
-export function getPostCategory(post: PostItem): PostCategoryId {
+export function getPostCategory(post: {
+  title: string;
+  tags?: { name: string }[] | null;
+}): PostCategoryId {
   if (
     TRACKING_POST_TITLES.includes(post.title) ||
     post.tags?.some((tag) => tag.name === TRACKING_TAG_NAME)

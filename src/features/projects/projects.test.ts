@@ -116,3 +116,17 @@ describe("projects", () => {
     expect(html).toContain("fuwari-text-75");
   });
 });
+
+it("学术版每个项目仅有一个仓库入口，相关实践可从静态页面访问", () => {
+  const projects = getProjects();
+  const html = renderToStaticMarkup(
+    createElement(FuwariProjectsPage, { projects }),
+  );
+  for (const project of projects) {
+    expect(html.split('href="' + project.url + '"')).toHaveLength(2);
+    if (project.note)
+      expect(html).toContain(
+        'href="/post/' + encodeURIComponent(project.note.slug) + '"',
+      );
+  }
+});

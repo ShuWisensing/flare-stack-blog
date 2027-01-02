@@ -3,51 +3,27 @@ import { load, save } from "@orama/orama";
 import type { MyOramaDB } from "@/features/search/model/schema";
 import { createMyDb } from "@/features/search/model/schema";
 
-const KV_KEY = "search:index:v3";
-const KV_META_KEY = "search:index:meta:v3";
+const KV_KEY = "search:index:v4";
+const KV_META_KEY = "search:index:meta:v4";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 async function compressRaw(raw: RawData): Promise<Uint8Array> {
-  // Prefer built-in compression to avoid extra deps; fall back to plain bytes if unsupported
-  const json = JSON.stringify(raw);
-  const encoded = textEncoder.encode(json);
-
-  if (typeof CompressionStream === "undefined") {
-    return encoded;
-  }
-
-  const stream = new CompressionStream("gzip");
-  const writer = stream.writable.getWriter();
-  await writer.write(encoded);
-  await writer.close();
-  const compressed = await new Response(stream.readable).arrayBuffer();
-  return new Uint8Array(compressed);
+  const body = new Response(textEncoder.encode(JSON.stringify(raw))).body!;
+  return new Uint8Array(
+    await new Response(
+      body.pipeThrough(new CompressionStream("gzip")),
+    ).arrayBuffer(),
+  );
 }
 
 async function decompressToRaw(buffer: ArrayBuffer): Promise<RawData> {
-  // Attempt gzip first; if it fails, treat as plain JSON string (back-compat)
-  const tryGzip = async () => {
-    if (typeof DecompressionStream === "undefined") {
-      throw new TypeError("DecompressionStream unavailable");
-    }
-
-    const stream = new DecompressionStream("gzip");
-    const writer = stream.writable.getWriter();
-    await writer.write(new Uint8Array(buffer));
-    await writer.close();
-    const decompressed = await new Response(stream.readable).arrayBuffer();
-    const json = textDecoder.decode(decompressed);
-    return JSON.parse(json) as RawData;
-  };
-
-  try {
-    return await tryGzip();
-  } catch {
-    const json = textDecoder.decode(new Uint8Array(buffer));
-    return JSON.parse(json) as RawData;
-  }
+  const body = new Response(buffer).body!;
+  const bytes = await new Response(
+    body.pipeThrough(new DecompressionStream("gzip")),
+  ).arrayBuffer();
+  return JSON.parse(textDecoder.decode(bytes)) as RawData;
 }
 
 let cachedDb: MyOramaDB | null = null;
@@ -58,25 +34,22 @@ async function loadFromKv(env: Env): Promise<MyOramaDB | null> {
   const buf = await env.KV.get(KV_KEY, "arrayBuffer");
   if (!buf) return null;
 
-  try {
-    const raw = await decompressToRaw(buf);
-    const db = await createMyDb();
-    await load(db, raw);
-    return db;
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        message: "orama index load failed",
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-    return null;
-  }
+  const raw = await decompressToRaw(buf);
+  const db = await createMyDb();
+  await load(db, raw);
+  return db;
 }
 
-export async function getOramaDb(env: Env): Promise<MyOramaDB> {
+export async function getOramaDb(
+  env: Env,
+  mode: "read" | "write" = "read",
+): Promise<MyOramaDB> {
   const meta = await getOramaMeta(env);
-  const latestVersion = meta?.version || "init";
+  if (!meta) {
+    if (mode === "write") return createMyDb();
+    throw new Error("SEARCH_INDEX_NOT_READY");
+  }
+  const latestVersion = meta.version;
 
   if (cachedDb && cachedVersion === latestVersion) return cachedDb;
   if (inflight) return inflight;
@@ -84,7 +57,7 @@ export async function getOramaDb(env: Env): Promise<MyOramaDB> {
   inflight = (async () => {
     const fromKv = await loadFromKv(env);
     if (fromKv) return fromKv;
-    return await createMyDb();
+    throw new Error("SEARCH_INDEX_NOT_READY");
   })().finally(() => {
     inflight = null;
   });
@@ -95,9 +68,20 @@ export async function getOramaDb(env: Env): Promise<MyOramaDB> {
 }
 
 export async function persistOramaDb(env: Env, db: MyOramaDB) {
+  const version = await writeSearchIndex(db, (key, value) =>
+    env.KV.put(key, value),
+  );
+  setOramaDb(db, version);
+  return version;
+}
+
+export async function writeSearchIndex(
+  db: MyOramaDB,
+  put: (key: string, value: string | Uint8Array) => Promise<void>,
+) {
   const raw = save(db);
   const compressed = await compressRaw(raw);
-  await env.KV.put(KV_KEY, compressed);
+  await put(KV_KEY, compressed);
 
   const newVersion = Date.now().toString();
 
@@ -106,8 +90,7 @@ export async function persistOramaDb(env: Env, db: MyOramaDB) {
     updatedAt: new Date().toISOString(),
     sizeInBytes: compressed.byteLength,
   };
-  await env.KV.put(KV_META_KEY, JSON.stringify(meta));
-  setOramaDb(db, newVersion);
+  await put(KV_META_KEY, JSON.stringify(meta));
   return newVersion;
 }
 

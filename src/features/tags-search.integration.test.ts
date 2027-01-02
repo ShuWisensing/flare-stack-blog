@@ -1,4 +1,3 @@
-import { remove } from "@orama/orama";
 import {
   createAdminTestContext,
   createTestContext,
@@ -8,7 +7,6 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import * as CacheService from "@/features/cache/cache.service";
 import * as PostService from "@/features/posts/services/posts.service";
-import { getOramaDb, persistOramaDb } from "@/features/search/model/store";
 import * as SearchService from "@/features/search/service/search.service";
 import { TAGS_CACHE_KEYS } from "@/features/tags/tags.schema";
 import * as TagService from "@/features/tags/tags.service";
@@ -231,6 +229,71 @@ describe("Tags & Search Integration", () => {
   });
 
   describe("SearchService", () => {
+    it("索引尚未就绪时不把故障显示为零条命中", async () => {
+      await expect(
+        SearchService.search(adminContext, { q: "WiFi", limit: 10, v: "1" }),
+      ).rejects.toThrow("SEARCH_INDEX_NOT_READY");
+    });
+
+    it("全文检索按文章合并章节，改稿和撤稿后移除旧命中", async () => {
+      const doc = {
+        id: 203,
+        slug: "radar",
+        title: "无线感知",
+        contentJson: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "前言。".repeat(3500) }],
+            },
+            ...["2026.07.20", "2026.07.18"].flatMap((text) => [
+              {
+                type: "heading",
+                attrs: { level: 2 },
+                content: [{ type: "text", text }],
+              },
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "TinyRadar-OL 研究" }],
+              },
+            ]),
+          ],
+        },
+      };
+      const find = () =>
+        SearchService.search(adminContext, {
+          q: "TinyRadar",
+          limit: 10,
+          v: "1",
+        });
+      await SearchService.upsert(adminContext, doc);
+      expect(await find()).toMatchObject([
+        {
+          matches: {
+            sections: [
+              {
+                id: "20260720",
+                text: "2026.07.20",
+                snippet: expect.stringContaining("TinyRadar"),
+              },
+              { id: "20260718", text: "2026.07.18" },
+            ],
+          },
+        },
+      ]);
+      await SearchService.upsert(adminContext, { ...doc, contentJson: null });
+      expect(await find()).toEqual([]);
+      await SearchService.deleteIndex(adminContext, { id: doc.id });
+      expect(
+        await SearchService.search(adminContext, {
+          q: "无线感知",
+          limit: 10,
+          v: "2",
+        }),
+      ).toEqual([]);
+    });
+
     it("should upsert and search for a document", async () => {
       const context = createAdminTestContext();
       const doc = {
@@ -260,6 +323,33 @@ describe("Tags & Search Integration", () => {
       expect(results).toHaveLength(1);
       expect(results[0].post.title).toBe(doc.title);
       expect(results[0].post.slug).toBe(doc.slug);
+    });
+
+    it("限制数量前先筛选研究追踪与论文，低排名类别仍能命中", async () => {
+      const context = createAdminTestContext();
+      await SearchService.upsert(context, {
+        id: 91,
+        title: "distinctsort",
+        slug: "one",
+        tags: ["论文阅读"],
+      });
+      await SearchService.upsert(context, {
+        id: 92,
+        title: "AI 技术新闻",
+        slug: "ai-tech-news",
+        summary: "distinctsort",
+      });
+      const request = { q: "distinctsort", limit: 1, v: "1" };
+      const papers = await SearchService.search(context, {
+        ...request,
+        category: "paper",
+      });
+      const tracking = await SearchService.search(context, {
+        ...request,
+        category: "tracking",
+      });
+      expect(papers.map((x) => x.post.id)).toEqual(["91"]);
+      expect(tracking.map((x) => x.post.id)).toEqual(["92"]);
     });
 
     it("should delete a document from index", async () => {
@@ -319,12 +409,7 @@ describe("Tags & Search Integration", () => {
         tagId: tagData.id,
       });
 
-      const db = await getOramaDb(context.env);
-      try {
-        await remove(db, postData.id.toString());
-        await persistOramaDb(context.env, db);
-      } catch {}
-
+      expect(await SearchService.getIndexVersion(context)).toBeNull();
       await SearchService.rebuildIndex(context);
 
       const results = await SearchService.search(context, {

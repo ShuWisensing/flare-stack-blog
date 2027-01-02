@@ -1,133 +1,182 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Clock, FileText, Pencil } from "lucide-react";
-import { Suspense, useMemo } from "react";
+import { BookOpen, ChevronRight, Pencil } from "lucide-react";
+import { lazy, Suspense, useMemo, useRef } from "react";
+import { siteConfigQuery, siteDomainQuery } from "@/features/config/queries";
+import { getPostCategory } from "@/features/posts/utils/category";
+import { convertToPlainText } from "@/features/posts/utils/content";
+import { projectsForPost } from "@/features/projects/projects.data";
+import { paperQuery } from "@/features/research/catalog.api";
+import { series } from "@/features/research/timeline";
 import type { PostPageProps } from "@/features/theme/contract/pages";
 import { FuwariCommentSection } from "@/features/theme/themes/fuwari/components/comments/view/comment-section";
 import { ContentRenderer } from "@/features/theme/themes/fuwari/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
 import { m } from "@/paraglide/messages";
-import { InlineTableOfContents } from "./components/inline-table-of-contents";
+import { noteCovers } from "../home/note-figure";
+import { PaperCard } from "../paper-tools";
 import { PostMeta } from "./components/post-meta";
-import { PostSummary } from "./components/post-summary";
+import { PostSummary, paperBriefs } from "./components/post-summary";
+import { SaveReading } from "./components/reading";
 import { RelatedPosts, RelatedPostsSkeleton } from "./components/related-posts";
 import TableOfContents from "./components/table-of-contents";
-import { getPostBody } from "./post-body";
+import { getPaperSources, getPostBody } from "./post-body";
+
+const Assistant = lazy(() => import("../assistant"));
 
 export function PostPage({ post }: PostPageProps) {
   const { data: session } = authClient.useSession();
+  const article = useRef<HTMLElement>(null);
   const body = useMemo(
     () => getPostBody(post.title, post.contentJson, post.toc),
     [post.title, post.contentJson, post.toc],
   );
-  // Approximate word count
-  const wordCount = post.readTimeInMinutes * 300;
-
+  const category = getPostCategory(post);
+  const categories = {
+    paper: m.reader_paper(),
+    practice: m.research_practice(),
+    tracking: m.research_radar(),
+  };
+  const paper = category === "paper";
+  const { data: library, error } = useQuery({ ...paperQuery, enabled: paper });
+  const { data: config } = useQuery(siteConfigQuery);
+  const { data: domain } = useQuery(siteDomainQuery);
+  const note = paper ? library?.find((p) => p.id === post.id) : undefined;
+  const projects = projectsForPost(post.slug);
+  const material = useMemo(
+    () =>
+      session?.user.role === "admin" && domain
+        ? {
+            title: post.title,
+            url: "https://" + domain + "/post/" + encodeURIComponent(post.slug),
+            text: convertToPlainText(body.content),
+          }
+        : null,
+    [session?.user.role, domain, post.slug, post.title, body.content],
+  );
+  const cover = paper ? noteCovers.get(post.slug) : undefined;
+  const brief = paper ? paperBriefs.get(post.slug) : undefined;
+  const sources = useMemo(
+    () => (paper ? getPaperSources(body.content) : []),
+    [paper, body.content],
+  );
   return (
-    <div className="relative flex flex-col rounded-(--fuwari-radius-large) py-1 md:py-0 md:bg-transparent gap-4 mb-4 w-full">
-      {/* Table Of Contents (Desktop Floating Right) */}
-      <div
-        className="hidden 2xl:block absolute top-0 h-full pl-4"
-        style={{
-          right: "calc(var(--fuwari-toc-width) * -1)",
-          width: "var(--fuwari-toc-width)",
-        }}
-      >
-        <TableOfContents headers={body.toc} />
-      </div>
-
-      {/* Main Post Container */}
-      <div className="fuwari-card-base z-10 px-6 md:px-9 pt-6 pb-4 relative w-full fuwari-onload-animation">
-        {/* Word count and reading time */}
-        <div className="flex flex-row flex-wrap fuwari-text-30 gap-5 mb-3 transition">
-          <div className="flex flex-row items-center">
-            <div className="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 fuwari-text-50 flex items-center justify-center mr-2">
-              <FileText strokeWidth={1.5} size={16} />
-            </div>
-            <div className="text-sm">
-              {m.post_word_count({ count: wordCount })}
-            </div>
-          </div>
-          <div className="flex flex-row items-center">
-            <div className="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 fuwari-text-50 flex items-center justify-center mr-2">
-              <Clock strokeWidth={1.5} size={16} />
-            </div>
-            <div className="text-sm">
-              {m.read_time({ count: post.readTimeInMinutes })}
-            </div>
-          </div>
-          {session?.user.role === "admin" && (
-            <Link
-              to="/admin/posts/edit/$id"
-              params={{ id: String(post.id) }}
-              className="flex flex-row items-center fuwari-text-30 hover:fuwari-text-90 transition animate-in fade-in duration-500"
-            >
-              <div className="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 fuwari-text-50 flex items-center justify-center mr-2">
-                <Pencil strokeWidth={1.5} size={16} />
-              </div>
-              <div className="text-sm">{m.post_edit()}</div>
+    <div className="libre-reader">
+      <TableOfContents
+        key={post.slug}
+        slug={post.slug}
+        title={post.title}
+        article={article}
+        headers={body.toc}
+      />
+      <article ref={article} className="reader-article">
+        <header>
+          <div className="reader-trail">
+            <Link to="/posts">
+              <BookOpen size={16} aria-hidden="true" />
+              {m.research_notes()}
             </Link>
-          )}
-        </div>
-
-        {/* Title */}
-        <div className="relative">
+            <ChevronRight aria-hidden="true" size={14} />
+            <Link to="/posts" search={{ category }}>
+              {categories[category]}
+            </Link>
+            {session?.user.role === "admin" && (
+              <Link
+                className="ml-auto"
+                to="/admin/posts/edit/$id"
+                params={{ id: String(post.id) }}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                {m.post_edit()}
+              </Link>
+            )}
+          </div>
           <h1
             id={body.titleId}
-            className="transition w-full block font-bold mb-3
-              text-3xl md:text-[2.25rem]/[2.75rem]
-              fuwari-text-90
-              md:before:w-1 before:h-5 before:rounded-md before:bg-(--fuwari-primary)
-              before:absolute before:top-3 before:-left-4.5"
             style={{ viewTransitionName: `post-title-${post.slug}` }}
           >
-            {post.title}
+            {cover ? cover.title() : post.title}
           </h1>
+          {cover && (
+            <p className="reader-original" lang="en">
+              {post.title.replace(/：论文阅读$/, "")}
+            </p>
+          )}
+          <PostMeta
+            post={post}
+            citation={brief && `${brief.attribution()} · ${brief.year}`}
+            sources={sources}
+          />
+          <div className="study-actions">
+            {series.some((t) => t.slug === post.slug) && (
+              <Link to="/radar" search={{ topic: post.slug }}>
+                {m.study_timeline()} →
+              </Link>
+            )}
+            <SaveReading
+              item={{
+                slug: post.slug,
+                title: post.title,
+                anchor: "",
+                section: "",
+              }}
+            />
+          </div>
+          {error && paper && <p role="alert">{error.message}</p>}
+          {note && config && domain && (
+            <PaperCard
+              key={note.id}
+              note={note}
+              author={config.author}
+              domain={domain}
+              admin={session?.user.role === "admin"}
+            />
+          )}
+          {material && (
+            <Suspense>
+              <Assistant
+                key={post.slug}
+                full={material}
+                materials={[
+                  { ...material, text: material.text.slice(0, 2600) },
+                ]}
+              />
+            </Suspense>
+          )}
+          <PostSummary
+            summary={post.summary}
+            points={
+              note?.record?.brief
+                ? note.record.brief.map((text) => () => text)
+                : brief?.points
+            }
+          />
+        </header>
+        <ContentRenderer
+          content={body.content}
+          className="reader-prose fuwari-custom-md prose dark:prose-invert"
+        />
+      </article>
+      <div className="reader-after">
+        {projects.map((project) => (
+          <section key={project.id} className="study-box">
+            <div className="study-row">
+              <Link to="/projects" hash={project.id}>
+                {m.research_projects_link()} · {project.name}
+              </Link>
+              <a href={project.url} target="_blank" rel="noreferrer">
+                GitHub ↗
+              </a>
+            </div>
+            <p>{project.description}</p>
+          </section>
+        ))}
+        <Suspense fallback={<RelatedPostsSkeleton />}>
+          <RelatedPosts slug={post.slug} />
+        </Suspense>
+        <div className="reader-comments">
+          <FuwariCommentSection postId={post.id} />
         </div>
-
-        {/* Metadata */}
-        <div>
-          <PostMeta post={post} className="mb-5" />
-        </div>
-
-        {/* Summary */}
-        <PostSummary summary={post.summary} />
-
-        <InlineTableOfContents headers={body.toc} title={post.title} />
-
-        {/* Markdown Content */}
-        <div className="mb-6 prose dark:prose-invert prose-base max-w-none! fuwari-custom-md">
-          <ContentRenderer content={body.content} />
-        </div>
-
-        {/* End of Content Notice */}
-        <div className="my-8 flex items-center justify-center w-full">
-          <div className="h-px w-full bg-linear-to-r from-transparent via-(--fuwari-meta-divider) to-transparent opacity-20" />
-          <span className="mx-4 text-sm font-mono tracking-widest text-(--fuwari-meta-divider) opacity-50 whitespace-nowrap">
-            END
-          </span>
-          <div className="h-px w-full bg-linear-to-r from-(--fuwari-meta-divider) via-transparent to-transparent opacity-20" />
-        </div>
-      </div>
-
-      {/* Prev/Next buttons (Mock implementation for layout, actual data would come from the server in an ideal setup) */}
-      <div
-        className="hidden flex-col md:flex-row justify-between gap-4 overflow-hidden w-full fuwari-onload-animation"
-        style={{ animationDelay: "150ms" }}
-      >
-        {/* Note: the backend schema doesn't currently provide prev/next slugs in PostWithToc. Using placeholder layouts to match Fuwari exactly. */}
-      </div>
-
-      {/* Related Posts */}
-      <Suspense fallback={<RelatedPostsSkeleton />}>
-        <RelatedPosts slug={post.slug} />
-      </Suspense>
-
-      {/* Comments Section */}
-      <div
-        className="fuwari-card-base p-6 fuwari-onload-animation"
-        style={{ animationDelay: "450ms" }}
-      >
-        <FuwariCommentSection postId={post.id} />
       </div>
     </div>
   );

@@ -56,6 +56,13 @@ export function renderReact(content: JSONContent) {
             />
           );
         },
+        table: ({ children }) => (
+          <div className="reader-table">
+            <table>
+              <tbody>{children}</tbody>
+            </table>
+          </div>
+        ),
         tableCell: ({ node, children }) => {
           const attrs = node.attrs as {
             colspan?: number;
