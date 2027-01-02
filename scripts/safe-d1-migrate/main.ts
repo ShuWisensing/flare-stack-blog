@@ -176,7 +176,7 @@ function wranglerEnv(): NodeJS.ProcessEnv {
 }
 
 function formatCommand(args: Array<string>) {
-  return ["bunx", "wrangler", ...args].join(" ");
+  return ["node", "node_modules/wrangler/bin/wrangler.js", ...args].join(" ");
 }
 
 export function normalizeCommandOutput(output: string | null | undefined) {
@@ -186,12 +186,17 @@ export function normalizeCommandOutput(output: string | null | undefined) {
 function runWrangler(args: Array<string>) {
   console.log(`$ ${formatCommand(args)}`);
 
-  const result = spawnSync("bunx", ["wrangler", ...args], {
-    cwd,
-    env: wranglerEnv(),
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    "node",
+    ["node_modules/wrangler/bin/wrangler.js", ...args],
+    {
+      cwd,
+      env: wranglerEnv(),
+      encoding: "utf8",
+    },
+  );
 
+  if (result.error) throw result.error;
   const stdout = normalizeCommandOutput(result.stdout);
   const stderr = normalizeCommandOutput(result.stderr);
 
@@ -223,60 +228,41 @@ function d1ScopeArgs(target: Target, persistTo?: string) {
   return args;
 }
 
-function writeQueryFile(sql: string) {
-  const queryPath = path.join(
-    tmpDir,
-    `d1-query-${timestampLabel()}-${Math.random().toString(36).slice(2, 8)}.sql`,
-  );
-  fs.writeFileSync(queryPath, `${sql.trim()}\n`);
-  return queryPath;
-}
-
-function executeSingleRow<Row extends Record<string, number | string | null>>(
-  database: string,
-  sql: string,
-  target: Target,
-  persistTo?: string,
+export function verificationRow(
+  output: D1ExecuteResult<Record<string, unknown>>,
+  columns: string[],
 ) {
-  const rows = executeRows<Row>(database, sql, target, persistTo);
-  const row = rows[0];
-  if (!row) {
-    throw new Error(`Query returned no rows: ${sql}`);
-  }
-
+  const row = output[0]?.results?.[0];
+  if (
+    output.length !== 1 ||
+    !output[0].success ||
+    output[0].results?.length !== 1 ||
+    !row ||
+    columns.some(
+      (key) => !Number.isSafeInteger(row[key]) || Number(row[key]) < 0,
+    )
+  )
+    throw new Error("D1 校验未返回有效的计数列：" + columns.join(", "));
   return row;
 }
 
-function executeRows<Row extends Record<string, number | string | null>>(
+function executeSingleRow<Row extends Record<string, number>>(
   database: string,
   sql: string,
+  columns: Array<keyof Row & string>,
   target: Target,
   persistTo?: string,
-) {
-  const queryPath = writeQueryFile(sql);
-
-  try {
-    const output = runWranglerJson<D1ExecuteResult<Row>>([
-      "d1",
-      "execute",
-      database,
-      ...d1ScopeArgs(target, persistTo),
-      "--file",
-      queryPath,
-    ]);
-
-    return output[0]?.results ?? [];
-  } finally {
-    fs.rmSync(queryPath, { force: true });
-  }
-}
-
-function toNumberRecord<T extends Record<string, number>>(
-  row: Record<string, unknown>,
-) {
-  return Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [key, Number(value ?? 0)]),
-  ) as T;
+): Row {
+  // 远程 --file 是批量导入，只返回执行统计；校验必须读取 SELECT 的实际结果。
+  const output = runWranglerJson<D1ExecuteResult<Row>>([
+    "d1",
+    "execute",
+    database,
+    ...d1ScopeArgs(target, persistTo),
+    "--command",
+    sql.trim().replace(/\s+/g, " "),
+  ]);
+  return verificationRow(output, columns) as Row;
 }
 
 function statusCountSelectClauses<
@@ -305,24 +291,22 @@ function collectSafetySummary(
     "Comments",
   );
 
-  const posts = toNumberRecord<PostSummary>(
-    executeSingleRow(
-      database,
-      `
+  const posts = executeSingleRow<PostSummary>(
+    database,
+    `
         select
           count(*) as totalPosts,
           ${postStatusClauses.join(",\n          ")}
         from posts
       `,
-      target,
-      persistTo,
-    ),
+    ["totalPosts", ...POST_STATUSES.map((status) => `${status}Posts` as const)],
+    target,
+    persistTo,
   );
 
-  const comments = toNumberRecord<CommentSummary>(
-    executeSingleRow(
-      database,
-      `
+  const comments = executeSingleRow<CommentSummary>(
+    database,
+    `
         select
           count(*) as totalComments,
           coalesce(sum(case when comments.root_id is null then 1 else 0 end), 0) as rootComments,
@@ -330,9 +314,14 @@ function collectSafetySummary(
           ${commentStatusClauses.join(",\n          ")}
         from comments
       `,
-      target,
-      persistTo,
-    ),
+    [
+      "totalComments",
+      "rootComments",
+      "replyComments",
+      ...COMMENT_STATUSES.map((status) => `${status}Comments` as const),
+    ],
+    target,
+    persistTo,
   );
 
   return { posts, comments };
@@ -351,13 +340,14 @@ function inspectTablePresence(
     database,
     `
       select
-        max(case when name = 'posts' then 1 else 0 end) as hasPosts,
-        max(case when name = 'comments' then 1 else 0 end) as hasComments,
-        max(case when name = 'd1_migrations' then 1 else 0 end) as hasD1Migrations
+        coalesce(max(case when name = 'posts' then 1 else 0 end),0) as hasPosts,
+        coalesce(max(case when name = 'comments' then 1 else 0 end),0) as hasComments,
+        coalesce(max(case when name = 'd1_migrations' then 1 else 0 end),0) as hasD1Migrations
       from sqlite_master
       where type = 'table'
         and name in ('posts', 'comments', 'd1_migrations')
     `,
+    ["hasComments", "hasPosts", "hasD1Migrations"],
     target,
     persistTo,
   );

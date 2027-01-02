@@ -9,14 +9,16 @@ const deployStep = workflow.slice(
 const deployLines = deployStep.split(/\r?\n/).map((line) => line.trim());
 
 describe("Cloudflare deploy workflow", () => {
-  it("切换 Worker 前完成迁移及公开版本构建，任一失败须停止", () => {
+  it("切换 Worker 前完成迁移及公开版本构建，异常时停止且不自动回滚并发写入", () => {
     const prepare = deployLines.indexOf(
       "bun scripts/prepare-public-editions.ts",
     );
-    expect(prepare).toBeGreaterThan(deployLines.indexOf("bun run db:migrate"));
-    expect(deployLines.indexOf("bun run db:migrate")).toBeGreaterThan(
-      deployLines.indexOf("bun run build"),
+    expect(prepare).toBeGreaterThan(
+      deployLines.indexOf("bun run db:migrate --no-rollback"),
     );
+    expect(
+      deployLines.indexOf("bun run db:migrate --no-rollback"),
+    ).toBeGreaterThan(deployLines.indexOf("bun run build"));
     expect(prepare).toBeLessThan(deployLines.indexOf("bunx wrangler deploy"));
   });
   it("targets the top-level Wrangler environment when uploading secrets", () => {

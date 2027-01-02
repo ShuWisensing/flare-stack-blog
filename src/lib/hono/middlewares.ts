@@ -112,7 +112,14 @@ const editionCache = createMiddleware<{ Bindings: Env }>(async (c, next) => {
     FROM posts JOIN public_editions e ON posts.id=e.post_id WHERE posts.slug=${slug} AND e.kind='article' AND ${visible}`);
   if (!version?.revision) return next();
   const etag = '"' + version.revision + '"';
-  if (feed && c.req.header("if-none-match") === etag)
+  // 压缩后的订阅可能使用弱标识，GET 重验时依然对应同一个发布版本。
+  if (
+    feed &&
+    c.req
+      .header("if-none-match")
+      ?.split(",")
+      .some((value) => value.trim().replace(/^W\//, "") === etag)
+  )
     return new Response(null, {
       status: 304,
       headers: {

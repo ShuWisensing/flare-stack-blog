@@ -142,7 +142,7 @@ jobs:
             sleep $((attempt * 10))
           done
           bun run build
-          bun run db:migrate
+          bun run db:migrate --no-rollback
           bun scripts/prepare-public-editions.ts
           bun scripts/prepare-search-index.ts
           bunx wrangler deploy

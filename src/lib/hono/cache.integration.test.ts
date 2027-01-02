@@ -100,6 +100,7 @@ it("订阅按公开版本复用，更新与撤稿后旧标识不能命中", asyn
   expect(first.etag).toBeTruthy();
   expect((await read()).cache).toBe("hit");
   expect((await read(first.etag!)).status).toBe(304);
+  expect((await read("W/" + first.etag)).status).toBe(304);
   const page = new Hono<{ Bindings: Env }>().get("*", cacheMiddleware, (c) => {
     c.header("X-Public-Edition", "prerendered");
     c.header("Cache-Control", "public, max-age=0, must-revalidate");
