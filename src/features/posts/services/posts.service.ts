@@ -76,8 +76,9 @@ export async function getPostsCursor(
     version,
     data.limit ?? 10,
     data.cursor ?? 0,
-    data.tagName ?? "all",
+    data.tagName,
     data.category ?? "all",
+    data.excludePinned === true,
   );
 
   return await CacheService.get(

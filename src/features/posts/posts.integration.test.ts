@@ -298,9 +298,15 @@ describe("Posts Integration", () => {
         });
       }
 
+      const version = await CacheService.getVersion(context, "posts:list");
+      // 模拟升级前按两个专题缓存的归档第一页。
+      await context.env.KV.put(
+        `posts:list:${version}:24:0:all:tracking`,
+        JSON.stringify({ items: [], nextCursor: null }),
+      );
       const tracking = await PostService.getPostsCursor(context, {
         category: "tracking",
-        limit: 4,
+        limit: 24,
       });
       const practice = await PostService.getPostsCursor(context, {
         category: "practice",

@@ -308,3 +308,62 @@ it("对比表区分仿真与实测，导出保留出处和未复现状态", () =
   expect(md).toContain("未复现");
   expect(exportComparison(rows, "csv")).toContain("表 1");
 });
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { renderReact } from "../../components/content/render";
+
+it("公开正文保留图、表、链接与标题锚点，未高亮示例标签按代码原文显示", () => {
+  const markup = renderToStaticMarkup(
+    renderReact({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2 },
+          content: [{ type: "text", text: "2026.07.20" }],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "论文",
+              marks: [
+                { type: "link", attrs: { href: "https://example.org/a" } },
+              ],
+            },
+          ],
+        },
+        {
+          type: "image",
+          attrs: { src: "/images/p.png", width: "400", alt: "图1" },
+        },
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableCell",
+                  attrs: { colspan: 2 },
+                  content: [paragraph],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: "html" },
+          content: [{ type: "text", text: "<section>例子</section>" }],
+        },
+      ],
+    }),
+  );
+  expect(markup).toContain('id="20260720"');
+  expect(markup).toContain('href="https://example.org/a"');
+  expect(markup).toContain('src="/images/p.png"');
+  expect(markup).toContain('colSpan="2"');
+  expect(markup).toContain("&lt;section&gt;例子&lt;/section&gt;");
+});
