@@ -11,6 +11,16 @@ vi.mock("@tanstack/react-router", () => ({
     createElement("a", { href: to }, children),
   useRouteContext: () => ({ siteConfig: { title: "libre" } }),
 }));
+vi.mock("@/features/tags/queries", () => ({ tagsQueryOptions: {} }));
+vi.mock("@tanstack/react-query", () => ({
+  useSuspenseQuery: () => ({
+    data: Array.from({ length: 192 }, (_, id) => ({
+      id,
+      name: "topic-" + id,
+      postCount: 192 - id,
+    })),
+  }),
+}));
 vi.mock("@/components/common/theme-toggle", () => ({
   ThemeToggle: () => null,
 }));
@@ -54,4 +64,15 @@ it("手机横屏、旋转和滚动后都能打开导航", () => {
     fireEvent.click(getByRole("button", { name: /菜单|menu/i }));
   }
   expect(onMenuClick).toHaveBeenCalledTimes(2);
+});
+
+it("归档首屏只渲染 8 个常用标签，读者可以展开全部并收起", async () => {
+  const { Tags } = await import("../components/tags");
+  const { getAllByRole, getByRole, getByText } = render(createElement(Tags));
+  expect(getAllByRole("link")).toHaveLength(8);
+  fireEvent.click(getByRole("button", { name: m.tags_expand() }));
+  expect(getAllByRole("link")).toHaveLength(192);
+  expect(getByText("topic-191")).toBeTruthy();
+  fireEvent.click(getByRole("button", { name: m.tags_collapse() }));
+  expect(getAllByRole("link")).toHaveLength(8);
 });

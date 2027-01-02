@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tagsQueryOptions } from "@/features/tags/queries";
 import { m } from "@/paraglide/messages";
@@ -19,19 +19,13 @@ export function TagsSkeleton() {
   );
 }
 
+const visibleTagCount = 8;
+
 export function Tags() {
   const { data: tags } = useSuspenseQuery(tagsQueryOptions);
 
   const [isExpanded, setIsExpanded] = useState(false);
-  const [showToggle, setShowToggle] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (containerRef.current) {
-      // Check if content height exceeds max height (10rem / 160px)
-      setShowToggle(containerRef.current.scrollHeight > 160);
-    }
-  }, [tags]);
+  const visible = isExpanded ? tags : tags.slice(0, visibleTagCount);
 
   if (tags.length === 0) return null;
 
@@ -46,12 +40,9 @@ export function Tags() {
       </div>
 
       <div
-        ref={containerRef}
-        className={`px-4 flex flex-wrap gap-2 overflow-hidden transition-[max-height] duration-300 ease-in-out ${
-          isExpanded || !showToggle ? "max-h-250" : "max-h-40"
-        }`}
+        className={`px-4 flex flex-wrap gap-2 ${isExpanded ? "max-h-[55vh] overflow-y-auto" : ""}`}
       >
-        {tags.map((tag) => (
+        {visible.map((tag) => (
           <Link
             key={tag.id}
             to="/posts"
@@ -66,9 +57,11 @@ export function Tags() {
         ))}
       </div>
 
-      {showToggle && (
+      {tags.length > visibleTagCount && (
         <div className="px-4 pt-2 flex justify-center">
           <button
+            type="button"
+            aria-expanded={isExpanded}
             onClick={() => setIsExpanded(!isExpanded)}
             className="w-full py-2 flex items-center justify-center gap-1 text-sm fuwari-text-50 hover:text-(--fuwari-primary) transition-colors"
           >

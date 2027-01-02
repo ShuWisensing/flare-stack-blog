@@ -1,8 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { createMcpHandler } from "agents/mcp";
 import { createOAuthPrincipalFromProps } from "@/features/oauth-provider/service/oauth-provider.service";
 import { getDb } from "@/lib/db";
-import { createMcpServer } from "../service/mcp.server";
 import {
   applyMcpOriginPolicy,
   createInvalidOriginResponse,
@@ -22,6 +20,11 @@ export class McpApiHandler extends WorkerEntrypoint<Env> {
       return createInvalidOriginResponse();
     }
 
+    // 普通页面请求不需要初始化 MCP 协议栈和工具注册表。
+    const [{ createMcpHandler }, { createMcpServer }] = await Promise.all([
+      import("agents/mcp"),
+      import("../service/mcp.server"),
+    ]);
     const executionCtx = this.ctx as ExecutionContext;
     const authProps = getOAuthProps(executionCtx);
     const db = getDb(this.env);
