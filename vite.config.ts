@@ -63,7 +63,17 @@ const config = defineConfig(({ mode }) => {
       }),
       tailwindcss(),
       devtools(),
-      tanstackStart(),
+      tanstackStart({
+        // Better Auth 的 React 会话钩子也参与服务端渲染。
+        importProtection: {
+          server: {
+            excludeFiles: [
+              "**/node_modules/**",
+              "**/src/lib/auth/auth.client.ts",
+            ],
+          },
+        },
+      }),
       viteReact(),
     ],
   };

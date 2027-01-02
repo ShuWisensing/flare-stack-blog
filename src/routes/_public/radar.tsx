@@ -12,10 +12,13 @@ export const Route = createFileRoute("/_public/radar")({
     topic: z.coerce.string().optional(),
     entry: z.coerce.string().optional(),
   }),
-  loaderDeps: ({ search }) => ({ slug: search.topic ?? series[0].slug }),
-  loader: async ({ deps: { slug } }) => {
-    if (!series.some((t) => t.slug === slug)) throw notFound();
-    const data = await getTimelineFn({ data: slug });
+  loaderDeps: ({ search }) => ({
+    slug: search.topic ?? series[0].slug,
+    entry: search.entry,
+  }),
+  loader: async ({ deps }) => {
+    if (!series.some((t) => t.slug === deps.slug)) throw notFound();
+    const data = await getTimelineFn({ data: deps });
     if (!data) throw notFound();
     return data;
   },
@@ -34,5 +37,5 @@ export const Route = createFileRoute("/_public/radar")({
 function RadarRoute() {
   const props = Route.useLoaderData();
   const { entry } = Route.useSearch();
-  return <RadarPage key={props.slug} {...props} entry={entry} />;
+  return <RadarPage key={entry || props.slug} {...props} entry={entry} />;
 }

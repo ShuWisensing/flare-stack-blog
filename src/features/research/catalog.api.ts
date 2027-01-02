@@ -30,8 +30,15 @@ export const getPapersFn = createServerFn()
   .handler(({ context }) => publishedPapers(context.db));
 export const getTimelineFn = createServerFn()
   .middleware([dbMiddleware])
-  .inputValidator(z.string().min(1).max(128))
-  .handler(({ context, data }) => publishedTimeline(context.db, data));
+  .inputValidator(
+    z.object({
+      slug: z.string().min(1).max(128),
+      entry: z.string().optional(),
+    }),
+  )
+  .handler(({ context, data }) =>
+    publishedTimeline(context.db, data.slug, data.entry),
+  );
 export const paperQuery = queryOptions({
   queryKey: ["research", "papers"],
   queryFn: () => getPapersFn(),

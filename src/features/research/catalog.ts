@@ -8,21 +8,50 @@ import {
   TagsTable,
 } from "@/lib/db/schema";
 import { type Paper, paperSchema } from "./papers";
-import { series, timeline } from "./timeline";
+import { type EventEntry, series, timeline } from "./timeline";
 
-export async function publishedTimeline(db: DB, slug: string) {
+// 仅保留四个固定专题各一份解析结果。按原文精确比较，避免秒级时间戳冲突。
+const timelines = new Map<
+  string,
+  {
+    source: string | null;
+    items: EventEntry[];
+    byId: Map<string, EventEntry>;
+  }
+>();
+
+export async function publishedTimeline(db: DB, slug: string, entry?: string) {
   if (!series.some((topic) => topic.slug === slug)) return null;
-  const post = await db.query.PostsTable.findFirst({
-    where: and(
-      eq(PostsTable.slug, slug),
-      eq(PostsTable.status, "published"),
-      lte(PostsTable.publishedAt, new Date()),
-    ),
-    columns: { title: true, contentJson: true },
-  });
-  return post
-    ? { slug, title: post.title, items: timeline(slug, post.contentJson) }
-    : null;
+  // 每次都检查当前可见性，只读取原始 JSON 字符串，命中时无需重建编辑器文档。
+  const [post] = await db
+    .select({
+      title: PostsTable.title,
+      source: sql<string | null>`${PostsTable.contentJson}`,
+    })
+    .from(PostsTable)
+    .where(
+      and(
+        eq(PostsTable.slug, slug),
+        eq(PostsTable.status, "published"),
+        lte(PostsTable.publishedAt, new Date()),
+      ),
+    )
+    .limit(1);
+  if (!post) return null;
+  const { title, source } = post;
+  let parsed = timelines.get(slug);
+  if (!parsed || parsed.source !== source) {
+    const items = timeline(slug, source === null ? null : JSON.parse(source));
+    parsed = {
+      source,
+      items,
+      byId: new Map(items.map((item) => [item.id, item])),
+    };
+    timelines.set(slug, parsed);
+  }
+  if (!entry) return { slug, title, items: parsed.items };
+  const item = parsed.byId.get(entry);
+  return { slug, title, items: item ? [item] : [] };
 }
 
 export async function publishedPapers(db: DB) {

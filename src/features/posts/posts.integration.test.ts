@@ -1673,3 +1673,58 @@ it("时间线和订阅仅返回已到发布时间的专题条目，不下发原�
   await db.update(PostsTable).set({ slug: "ordinary" });
   expect(await publishedTimeline(db, "ordinary")).toBeNull();
 });
+
+it("雷达深链只返回选定条目，订阅仍完整；撤稿后不可读", async () => {
+  const { db } = createAdminTestContext();
+  const slug = "ai-tech-news";
+  await db.insert(PostsTable).values({
+    slug,
+    title: "News",
+    status: "published",
+    publishedAt: new Date(Date.now() - 60000),
+    contentJson: {
+      type: "doc",
+      content: [
+        { type: "heading", content: [{ type: "text", text: "2027.01.01" }] },
+        {
+          type: "bulletList",
+          content: ["A", "B"].map((text) => ({
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  { type: "text", text: "[Paper] " },
+                  {
+                    type: "text",
+                    text,
+                    marks: [
+                      {
+                        type: "link",
+                        attrs: { href: "https://example.org/" + text },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          })),
+        },
+      ],
+    },
+  });
+  const feed = await publishedTimeline(db, slug);
+  expect(feed?.items.map((x) => x.title)).toEqual(["A", "B"]);
+  const second = feed!.items[1];
+  expect((await publishedTimeline(db, slug, second.id))?.items).toEqual([
+    second,
+  ]);
+  expect((await publishedTimeline(db, slug, "entry-missing"))?.items).toEqual(
+    [],
+  );
+  expect((await publishedTimeline(db, slug))?.items).toHaveLength(2);
+  await db.update(PostsTable).set({ contentJson: null });
+  expect((await publishedTimeline(db, slug, second.id))?.items).toEqual([]);
+  await db.update(PostsTable).set({ status: "draft" });
+  expect(await publishedTimeline(db, slug, second.id)).toBeNull();
+});
