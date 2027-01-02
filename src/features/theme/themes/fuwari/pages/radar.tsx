@@ -3,9 +3,11 @@ import { getGlobalStartContext } from "@tanstack/react-start";
 import { BookOpen, Rss, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { bySubject } from "@/features/research/subjects";
 import { type EventEntry, series } from "@/features/research/timeline";
 import { m } from "@/paraglide/messages";
 import { pageSize, RadarCards } from "./radar-cards";
+import { RadarTabs } from "./radar-hub";
 
 export function Options({
   label,
@@ -112,6 +114,7 @@ export function RadarPage({
           </a>
         </div>
       </div>
+      <RadarTabs current="archive" />
       <nav className="study-tabs">
         {series.map((x) => (
           <Link
@@ -180,6 +183,20 @@ export function RadarPage({
         <p className="study-muted">
           {entry ? m.study_invalid() : m.search_no_results()}
         </p>
+      )}
+      {entry && filtered[0]?.subjects.length > 0 && (
+        <div className="watch-shortlist">
+          {filtered[0].subjects.map((id) => (
+            <Link
+              key={id}
+              className="watch-subject"
+              to="/radar"
+              search={{ subject: id }}
+            >
+              {bySubject.get(id)?.name}
+            </Link>
+          ))}
+        </div>
       )}
       {edition && !entry ? (
         <div

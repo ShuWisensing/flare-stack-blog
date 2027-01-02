@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { bySubject } from "./subjects";
+import type { EventEntry } from "./timeline";
 
 const entry = z.object({
   slug: z.string(),
@@ -43,5 +45,52 @@ export function readingShelf(storage: Pick<Storage, "getItem" | "setItem">) {
       return next;
     },
     clearHistory: () => write("recent", []),
+  };
+}
+export function watchShelf(storage: Pick<Storage, "getItem" | "setItem">) {
+  const key = "libre:watch:v1";
+  const raw = storage.getItem(key);
+  const state =
+    raw === null
+      ? {}
+      : z.record(z.string(), z.array(z.string())).parse(JSON.parse(raw));
+  const list = () => Object.keys(state).filter((id) => bySubject.has(id));
+  const save = () => storage.setItem(key, JSON.stringify(state));
+  return {
+    list,
+    follow(id: string, rows: EventEntry[]) {
+      if (!bySubject.has(id)) throw new Error("未知追踪对象");
+      state[id] = rows
+        .filter((row) => row.subjects.includes(id))
+        .map((row) => row.id);
+      save();
+    },
+    remove(id: string) {
+      delete state[id];
+      save();
+    },
+    unread(rows: EventEntry[]) {
+      const ids = list();
+      return rows
+        .filter((row) =>
+          ids.some(
+            (id) => row.subjects.includes(id) && !state[id].includes(row.id),
+          ),
+        )
+        .map((row) => row.id);
+    },
+    read(rows: EventEntry[]) {
+      for (const id of list()) {
+        state[id] = [
+          ...new Set([
+            ...state[id],
+            ...rows
+              .filter((row) => row.subjects.includes(id))
+              .map((row) => row.id),
+          ]),
+        ];
+      }
+      save();
+    },
   };
 }

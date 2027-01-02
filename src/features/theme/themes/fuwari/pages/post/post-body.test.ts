@@ -367,3 +367,244 @@ it("公开正文保留图、表、链接与标题锚点，未高亮示例标签�
   expect(markup).toContain('colSpan="2"');
   expect(markup).toContain("&lt;section&gt;例子&lt;/section&gt;");
 });
+
+function dispatch(
+  href: string,
+  title: string,
+  summary: string,
+  kind = "Engineering",
+) {
+  return timeline("ai-tech-news", {
+    type: "doc",
+    content: [
+      { type: "heading", content: [{ type: "text", text: "2027.01.02" }] },
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  { type: "text", text: "[" + kind + "] " },
+                  {
+                    type: "text",
+                    text: title,
+                    marks: [{ type: "link", attrs: { href } }],
+                  },
+                  { type: "text", text: "：" + summary },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })[0];
+}
+it("追踪对象区分官方原文、社区适配及回看日期，普通关键词不冒充团队", () => {
+  const adapter = dispatch(
+    "https://github.com/lightseekorg/tokenspeed/pull/5413",
+    "TokenSpeed 为 MI355X 增加 DeepSeek V4.1 单内核解码选项",
+    "注意力、路由与专家计算在一次内核启动中完成。",
+  );
+  expect(adapter).toMatchObject({
+    subjects: ["tokenspeed", "deepseek"],
+    source: "community",
+    occurred: "2027-01-02",
+    stage: "integration",
+  });
+  expect(
+    dispatch(
+      "https://api-docs.deepseek.com/updates/",
+      "DeepSeek 更新 V4.1 Flash",
+      "技术回看（原文 2026-12-14）：V4.1 Flash 已上线 API。",
+      "News",
+    ),
+  ).toMatchObject({
+    subjects: ["deepseek"],
+    source: "primary",
+    owner: "deepseek",
+    occurred: "2026-12-14",
+    date: "2027-01-02",
+  });
+  expect(
+    dispatch(
+      "https://openai.com.example.org/news",
+      "Raspberry Pi 与 OpenAI 兼容接口",
+      "对比 MetaGPT 和 GitHub Copilot。",
+    ),
+  ).toMatchObject({ subjects: [], source: "external" });
+});
+
+import { highlights } from "@/features/research/tracking";
+
+it("精选按成果和增量挑选，同一仓库的高频提交不挤走其他方向，回看不算本期新发布", () => {
+  const pr = dispatch(
+    "https://github.com/ggml-org/llama.cpp/pull/8",
+    "llama.cpp 代码格式整理",
+    "更新注释",
+  );
+  const release = dispatch(
+    "https://openai.com/index/model",
+    "OpenAI 发布 GPT-5 模型",
+    "同时开放模型权重和技术报告。",
+    "News",
+  );
+  const project = dispatch(
+    "https://github.com/OpenDriveLab/LaGym",
+    "OpenDriveLab 开源 LaGym",
+    "公开闭环训练与轨迹搜索代码。",
+    "Project",
+  );
+  const older = dispatch(
+    "https://api-docs.deepseek.com/updates/",
+    "DeepSeek 更新",
+    "技术回看（原文 2026-12-14）：重读报告。",
+    "Paper",
+  );
+  expect(
+    highlights([
+      pr,
+      project,
+      release,
+      older,
+      { ...project, id: "sibling" },
+    ]).map((x) => [x.title, x.grade]),
+  ).toEqual([
+    [release.title, "S"],
+    [project.title, "A"],
+  ]);
+  expect(pr.grade).toBe("B");
+});
+
+import { radarIndex } from "@/features/research/tracking";
+
+it("每周从周一开始，跨年汇总，技术回看不冒充本周新发布，同主题只取一项代表成果", () => {
+  const original = dispatch(
+    "https://github.com/openai/codex/releases/tag/x",
+    "Codex 发布新版本",
+    "支持新接口。",
+    "Repo",
+  );
+  const last = {
+    ...original,
+    id: "last",
+    date: "2026-12-27",
+    occurred: "2026-12-27",
+  };
+  const review = dispatch(
+    "https://api-docs.deepseek.com/updates/",
+    "DeepSeek 更新",
+    "技术回看（原文 2026-12-14）：重读报告。",
+    "Paper",
+  );
+  const index = radarIndex([
+    original,
+    review,
+    { ...original, id: "second", date: "2026-12-28", occurred: "2026-12-28" },
+    last,
+  ]);
+  expect(index.weeks["2026-12-28"].sources).toEqual({
+    primary: 2,
+    external: 0,
+    community: 0,
+  });
+  expect(Object.keys(index.weeks)).toEqual(["2026-12-28", "2026-12-21"]);
+  expect(index.weeks["2026-12-28"]).toMatchObject({
+    total: 2,
+    stages: { release: 2 },
+    picks: [{ id: original.id }],
+  });
+});
+
+import { watchShelf } from "@/features/research/reading";
+
+it("关注只保存到本浏览器，按实际看到的条目计未读，同日补录也能识别，取消后清除", () => {
+  const data = new Map<string, string>();
+  const open = () =>
+    watchShelf({
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (k, v) => {
+        data.set(k, v);
+      },
+    });
+  const first = dispatch(
+    "https://api-docs.deepseek.com/updates/",
+    "DeepSeek 更新",
+    "说明。",
+  );
+  const second = dispatch(
+    "https://api-docs.deepseek.com/updates/",
+    "DeepSeek 更新",
+    "同日补录。",
+  );
+  open().follow("deepseek", [first]);
+  expect(open().list()).toEqual(["deepseek"]);
+  expect(open().unread([first, second])).toEqual([second.id]);
+  open().read([first, second]);
+  expect(open().unread([first, second])).toEqual([]);
+  open().remove("deepseek");
+  expect(open().list()).toEqual([]);
+});
+
+it("已核对原文的无线感知成果关联作者组与项目，同校其他文章不跟着归组", () => {
+  const demo = dispatch(
+    "https://duo-zhang-sensing.github.io/mmHarness/",
+    "北大与苏黎世联邦理工等团队公开 mmHarness 毫米波感知演示",
+    "代码和数据集尚未开放。",
+    "Project",
+  );
+  expect(demo.subjects).toEqual(["mmharness", "daqing-zhang"]);
+  expect(demo.stage).not.toBe("release");
+  expect(
+    dispatch(
+      "https://arxiv.org/abs/2608.04127",
+      "Teaching Foundation Models to Read mmWave",
+      "人体行为理解。",
+      "Paper",
+    ).subjects,
+  ).toContain("daqing-zhang");
+  expect(
+    dispatch(
+      "https://arxiv.org/abs/9999",
+      "北大团队发布论文",
+      "校园实验。",
+      "Paper",
+    ).subjects,
+  ).not.toContain("daqing-zhang");
+});
+
+it("项目发版和模型适配可以串起同一历史代际，而来源身份仍按原始仓库判断", () => {
+  const model = dispatch(
+    "https://api-docs.deepseek.com/updates/",
+    "DeepSeek 更新 V4.1 Flash",
+    "技术回看（原文 2026-12-14）：V4.1 Flash 已上线 API。",
+    "News",
+  );
+  const engine = dispatch(
+    "https://github.com/sgl-project/sglang/releases/tag/1",
+    "SGLang v1",
+    "支持 DeepSeek-V4.1-Flash 解码。",
+    "Repo",
+  );
+  expect(model).toMatchObject({
+    stage: "model",
+    grade: "A",
+    work: "deepseek-v4-1",
+  });
+  expect(engine).toMatchObject({
+    owner: "sglang",
+    work: "deepseek-v4-1",
+    stage: "integration",
+  });
+  expect(
+    dispatch(
+      "https://github.com/openai/codex/releases/tag/x",
+      "Codex",
+      "新增评测。",
+      "Repo",
+    ).publishers,
+  ).toEqual(["codex", "openai"]);
+});

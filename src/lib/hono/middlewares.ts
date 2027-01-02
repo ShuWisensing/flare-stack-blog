@@ -91,12 +91,9 @@ const editionCache = createMiddleware<{ Bindings: Env }>(async (c, next) => {
     return next();
   let slug: string;
   if (radar) {
-    if (
-      url.search &&
-      (url.searchParams.size !== 1 || !url.searchParams.has("topic"))
-    )
+    if (url.searchParams.size !== 1 || !url.searchParams.has("topic"))
       return next();
-    slug = url.searchParams.get("topic") ?? series[0].slug;
+    slug = url.searchParams.get("topic")!;
   } else {
     if (!match || (feed && !match[2].endsWith(".xml"))) return next();
     slug = feed ? match[2].slice(0, -4) : match[2];

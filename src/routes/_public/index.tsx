@@ -9,6 +9,7 @@ import {
   recentPostsQuery,
 } from "@/features/posts/queries";
 import { TRACKING_POST_TITLES } from "@/features/posts/utils/category";
+import { getHomePicksFn } from "@/features/research/catalog.api";
 import { buildCanonicalUrl, canonicalLink } from "@/lib/seo";
 
 const { recentPostsLimit, popularPostsLimit } = theme.config.home;
@@ -20,7 +21,8 @@ const trackingQuery = categoryPostsQuery(
 export const Route = createFileRoute("/_public/")({
   loader: async ({ context }) => {
     const domainPromise = context.queryClient.ensureQueryData(siteDomainQuery);
-    await Promise.all([
+    const [picks] = await Promise.all([
+      getHomePicksFn(),
       context.queryClient.ensureQueryData(recentPostsQuery(recentPostsLimit)),
       context.queryClient.ensureQueryData(trackingQuery),
       context.queryClient.ensureQueryData(categoryPostsQuery("paper", 3)),
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/_public/")({
     const domain = await domainPromise;
 
     return {
+      picks,
       canonicalHref: buildCanonicalUrl(domain, "/"),
     };
   },
@@ -56,6 +59,7 @@ function HomeRoute() {
 
   return (
     <theme.HomePage
+      picks={Route.useLoaderData().picks}
       posts={posts}
       pinnedPosts={pinnedPosts}
       popularPosts={popularPosts}

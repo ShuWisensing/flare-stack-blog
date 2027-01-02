@@ -124,6 +124,7 @@ function Projects() {
 export function HomePage({
   pinnedPosts = [],
   trackingPosts,
+  picks,
   paperPosts,
   practicePosts,
 }: HomePageProps) {
@@ -132,7 +133,10 @@ export function HomePage({
       <Intro />
       <div className="libre-index">
         <Notes posts={sectionPosts("paper", paperPosts, pinnedPosts)} paper />
-        <Radar posts={sectionPosts("tracking", trackingPosts, pinnedPosts)} />
+        <Radar
+          picks={picks}
+          posts={sectionPosts("tracking", trackingPosts, pinnedPosts)}
+        />
         <Notes
           posts={sectionPosts("practice", practicePosts, pinnedPosts)}
           paper={false}

@@ -1951,3 +1951,110 @@ it("雷达深链只返回选定条目，订阅仍完整；撤稿后不可读", a
   await db.update(PostsTable).set({ status: "draft" });
   expect(await publishedTimeline(db, slug, second.id)).toBeNull();
 });
+
+import { publishedRadar } from "@/features/research/catalog";
+import siteDocumentsRoute from "@/features/site-documents/api/hono/site-documents.route";
+
+it("追踪总览只出现当前已发布成果，按对象可查历史，撤稿同步移除", async () => {
+  const { db, env } = createAdminTestContext();
+  const [{ id }] = await db
+    .insert(PostsTable)
+    .values({
+      slug: "ai-tech-news",
+      title: "AI",
+      status: "published",
+      publishedAt: new Date(Date.now() - 60000),
+      contentJson: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 4 },
+            content: [{ type: "text", text: "2026.12.31" }],
+          },
+          {
+            type: "bulletList",
+            content: [
+              {
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      { type: "text", text: "[Project] " },
+                      {
+                        type: "text",
+                        text: "DeepSeek 开源 DeepEP",
+                        marks: [
+                          {
+                            type: "link",
+                            attrs: {
+                              href: "https://github.com/deepseek-ai/DeepEP",
+                            },
+                          },
+                        ],
+                      },
+                      { type: "text", text: "：公开 MoE 通信代码。" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    .returning();
+  await preparePublished(db, id);
+  expect((await publishedRadar(db, {})).items).toMatchObject([
+    { slug: "ai-tech-news", title: "DeepSeek 开源 DeepEP", owner: "deepep" },
+  ]);
+  expect(
+    (await publishedRadar(db, { subject: "deepseek" })).items,
+  ).toHaveLength(1);
+  expect((await publishedRadar(db, { subject: "openai" })).items).toEqual([]);
+  await db.insert(PostsTable).values([
+    {
+      slug: "deep-note",
+      title: "DeepSeek 复现手记",
+      status: "published",
+      publishedAt: new Date(Date.now() - 60000),
+    },
+    { slug: "other", title: "DeepSeek 尚未公开", status: "draft" },
+    {
+      slug: "later",
+      title: "DeepSeek 定时文章",
+      status: "published",
+      publishedAt: new Date(Date.now() + 3600000),
+    },
+  ]);
+  expect((await publishedRadar(db, { subject: "deepseek" })).notes).toEqual([
+    { title: "DeepSeek 复现手记", slug: "deep-note" },
+  ]);
+  expect(
+    (await publishedRadar(db, { following: ["deepseek", "deepep"] })).items,
+  ).toHaveLength(1);
+  expect(
+    (await publishedRadar(db, { week: "2026-12-28" })).reports,
+  ).toMatchObject([
+    {
+      slug: "ai-tech-news",
+      total: 1,
+      picks: [{ title: "DeepSeek 开源 DeepEP" }],
+    },
+  ]);
+  const feed = async (id: string) =>
+    siteDocumentsRoute.fetch(
+      new Request("https://example.org/feeds/radar/" + id + ".xml"),
+      env,
+    );
+  const xml = await (await feed("deepseek")).text();
+  expect(xml).toContain("/radar?topic=ai-tech-news");
+  expect(xml).toContain("DeepSeek 开源 DeepEP");
+  expect((await feed("unknown")).status).toBe(404);
+  expect(await (await feed("openai")).text()).not.toContain("DeepEP");
+  await db.update(PostsTable).set({ status: "draft" });
+  expect(await (await feed("deepseek")).text()).not.toContain("DeepEP");
+  expect((await publishedRadar(db, {})).items).toEqual([]);
+  expect((await publishedRadar(db, { subject: "deepseek" })).items).toEqual([]);
+});

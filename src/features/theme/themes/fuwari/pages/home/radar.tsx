@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { PostItem } from "@/features/posts/schema/posts.schema";
 import { TRACKING_POST_TITLES } from "@/features/posts/utils/category";
+import type { HomePageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
 import { SectionHeading } from "./section-heading";
 
@@ -19,7 +20,13 @@ const topics = new Map([
   ["自动驾驶前沿", { Icon: CarFront, text: m.radar_driving }],
 ]);
 
-export function Radar({ posts }: { posts: PostItem[] }) {
+export function Radar({
+  posts,
+  picks,
+}: {
+  posts: PostItem[];
+  picks: HomePageProps["picks"];
+}) {
   const ordered = [
     ...TRACKING_POST_TITLES.flatMap((title) =>
       posts.filter((post) => post.title === title),
@@ -29,10 +36,25 @@ export function Radar({ posts }: { posts: PostItem[] }) {
   return (
     <section className="libre-radar">
       <SectionHeading
-        title={m.research_radar()}
+        title={m.research_journal()}
         english="Research Radar"
         section="tracking"
       />
+      {picks.length > 0 && (
+        <div className="watch-home">
+          {picks.map((x) => (
+            <Link
+              key={x.id}
+              to="/radar"
+              search={{ topic: x.slug, entry: x.id }}
+            >
+              <time dateTime={x.date}>{x.date.replaceAll("-", ".")}</time>
+              <strong>{x.title}</strong>
+              <ArrowUpRight size={15} />
+            </Link>
+          ))}
+        </div>
+      )}
       {ordered.map((post) => {
         const topic = topics.get(post.title);
         const Icon = topic ? topic.Icon : Telescope;

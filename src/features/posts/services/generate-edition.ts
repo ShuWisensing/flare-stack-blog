@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { series, timeline } from "@/features/research/timeline";
 import { topicFeed } from "@/features/research/topic-feed";
+import { radarIndex } from "@/features/research/tracking";
 import { renderReact } from "@/features/theme/themes/fuwari/components/content/render";
 import { getPostBody } from "@/features/theme/themes/fuwari/pages/post/post-body";
 import {
@@ -54,6 +55,7 @@ export async function publicEdition(
       "radar",
       JSON.stringify({
         title,
+        index: radarIndex(items),
         items: Object.fromEntries(items.map((x) => [x.id, x])),
       }),
     );

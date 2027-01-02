@@ -11,6 +11,7 @@ import {
 import { getLocale } from "@/paraglide/runtime";
 import { type Paper, paperSchema } from "./papers";
 import { type EventEntry, series } from "./timeline";
+import { highlights, mentions, type RadarItem, type Week } from "./tracking";
 
 export async function publishedTimeline(
   db: DB,
@@ -111,4 +112,124 @@ export async function savePaper(db: DB, postId: number, input: Paper) {
       set: { record, updatedAt: new Date() },
     });
   return record;
+}
+
+type RadarRequest = {
+  subject?: string;
+  following?: string[];
+  period?: number;
+  week?: string;
+  feed?: boolean;
+};
+export async function publishedRadar(
+  db: DB,
+  { subject, following, period = 30, week, feed }: RadarRequest,
+) {
+  const payload = PublicEditionsTable.payload;
+  const selected = subject ? [subject] : following;
+  // 对象历史在 D1 过滤，默认页只读取发布时生成的精选索引。
+  const rows = await db
+    .select({
+      slug: PostsTable.slug,
+      latest: sql<string>`json_extract(${payload},'$.index.latest')`,
+      counts: sql<string>`json_extract(${payload},'$.index.counts')`,
+      weekKeys: week
+        ? sql<string>`(select json_group_array(key) from json_each(${payload},'$.index.weeks'))`
+        : sql<null>`null`,
+      events: selected
+        ? sql<string>`(select json_group_array(json(event.value)) from json_each(${payload},'$.items') event where exists (select 1 from json_each(event.value,'$.subjects') s where s.value in (select value from json_each(${JSON.stringify(selected)}))))`
+        : week
+          ? sql<null>`null`
+          : sql<string>`json_extract(${payload},'$.index.picks')`,
+    })
+    .from(PostsTable)
+    .innerJoin(
+      PublicEditionsTable,
+      eq(PublicEditionsTable.postId, PostsTable.id),
+    )
+    .where(
+      and(
+        eq(PublicEditionsTable.kind, "radar"),
+        eq(PostsTable.status, "published"),
+        lte(PostsTable.publishedAt, new Date()),
+      ),
+    );
+  const counts: Record<string, number> = {};
+  const items: RadarItem[] = [];
+  const dates = new Set<string>();
+  let latest = "";
+  for (const row of rows) {
+    if (!row.counts) throw new Error("请重新生成研究追踪公开索引");
+    if (row.latest > latest) latest = row.latest;
+    for (const [id, n] of Object.entries<number>(JSON.parse(row.counts)))
+      counts[id] = (counts[id] ?? 0) + n;
+    if (row.weekKeys)
+      for (const key of JSON.parse(row.weekKeys)) dates.add(key);
+    if (row.events)
+      for (const x of JSON.parse(row.events))
+        items.push({ ...x, slug: row.slug });
+  }
+  const weeks = [...dates].sort().reverse();
+  const monday = week === "latest" ? weeks[0] : week;
+  const reports: (Week & { slug: string })[] = [];
+  if (monday && dates.has(monday)) {
+    const data = await db
+      .select({
+        slug: PostsTable.slug,
+        report: sql<
+          string | null
+        >`json_extract(${payload},${"$.index.weeks." + monday})`,
+      })
+      .from(PostsTable)
+      .innerJoin(
+        PublicEditionsTable,
+        eq(PublicEditionsTable.postId, PostsTable.id),
+      )
+      .where(
+        and(
+          eq(PublicEditionsTable.kind, "radar"),
+          eq(PostsTable.status, "published"),
+          lte(PostsTable.publishedAt, new Date()),
+        ),
+      );
+    for (const x of data)
+      if (x.report) reports.push({ slug: x.slug, ...JSON.parse(x.report) });
+  }
+  const notes =
+    subject && !feed
+      ? (
+          await db
+            .select({ title: PostsTable.title, slug: PostsTable.slug })
+            .from(PostsTable)
+            .where(
+              and(
+                eq(PostsTable.status, "published"),
+                lte(PostsTable.publishedAt, new Date()),
+              ),
+            )
+            .orderBy(desc(PostsTable.publishedAt))
+        )
+          .filter(
+            (p) =>
+              !series.some((s) => s.slug === p.slug) &&
+              mentions(p.title + " " + p.slug.replaceAll("-", " ")).includes(
+                subject,
+              ),
+          )
+          .slice(0, 6)
+      : [];
+  const recent = items.filter(
+    (x) => Date.parse(latest) - Date.parse(x.date) < period * 86400000,
+  );
+  return {
+    counts,
+    latest,
+    notes,
+    weeks,
+    monday,
+    reports,
+    items: selected
+      ? items.sort((a, b) => b.date.localeCompare(a.date))
+      : highlights(recent, 12),
+  };
 }

@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { readEdition } from "@/features/posts/services/public-edition";
+import { publishedRadar } from "@/features/research/catalog";
+import { bySubject } from "@/features/research/subjects";
 import { series } from "@/features/research/timeline";
+import { subjectFeed } from "@/features/research/topic-feed";
 import { getDb } from "@/lib/db";
 import { getExecutionContext } from "@/lib/hono/helper";
 import {
@@ -14,6 +17,26 @@ import {
 } from "../../service/site-documents.service";
 
 const app = new Hono<{ Bindings: Env }>();
+
+app.get("/feeds/radar/:file", async (c) => {
+  const file = c.req.param("file");
+  const subject = file.endsWith(".xml") && bySubject.get(file.slice(0, -4));
+  if (!subject) return c.notFound();
+  const { items } = await publishedRadar(getDb(c.env), {
+    subject: subject.id,
+    feed: true,
+  });
+  return createCachedResponse(
+    subjectFeed(
+      new URL(c.req.url).origin,
+      subject.id,
+      subject.name,
+      items.slice(0, 30),
+    ),
+    "application/rss+xml; charset=utf-8",
+    "public, max-age=0, must-revalidate",
+  );
+});
 
 app.get("/feeds/:file", async (c) => {
   const topic = series.find((t) => t.slug + ".xml" === c.req.param("file"));

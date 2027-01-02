@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
+import { type Tracking, track } from "./tracking";
 
 export const series = [
   { slug: "wireless-sensing-frontier", title: "无线感知前沿" },
@@ -6,7 +7,7 @@ export const series = [
   { slug: "embodied-ai-frontier", title: "具身智能前沿" },
   { slug: "autonomous-driving-frontier", title: "自动驾驶前沿" },
 ];
-export type EventEntry = {
+export type EventEntry = Tracking & {
   id: string;
   date: string;
   kind: string;
@@ -96,7 +97,24 @@ export function timeline(slug: string, doc: JSONContent | null) {
       );
       if (seen.has(id)) continue;
       seen.add(id);
-      rows.push({ id, date, kind, title, summary, href, topics });
+      const links = parts
+        .slice(index + 1)
+        .flatMap(
+          (node) =>
+            node.marks
+              ?.filter((mark) => mark.type === "link")
+              .map((mark) => mark.attrs?.href) ?? [],
+        );
+      rows.push({
+        id,
+        date,
+        kind,
+        title,
+        summary,
+        href,
+        topics,
+        ...track(href, title, summary, kind, date, links),
+      });
     }
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));

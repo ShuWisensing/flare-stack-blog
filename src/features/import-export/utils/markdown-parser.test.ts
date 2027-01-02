@@ -247,3 +247,31 @@ describe("markdownToJsonContent", () => {
     expect(JSON.stringify(p)).toContain("$x^2");
   });
 });
+
+import { jsonContentToMarkdown } from "@/features/import-export/utils/markdown-serializer";
+import { timeline } from "@/features/research/timeline";
+
+it("日报中的追踪链接经导出、重新导入后保留编辑分级和成果关联，来源、正文与旧分享 ID 不变", async () => {
+  const text =
+    "#### 2027.01.02\n\n- **[Paper]** [Radar paper](https://doi.org/10.11/demo)：[MIT 团队](/radar?subject=katabi&grade=S&work=rf-demo) 开放研究数据。";
+  const doc = await markdownToJsonContent(text);
+  const [entry] = timeline(
+    "wireless-sensing-frontier",
+    await markdownToJsonContent(jsonContentToMarkdown(doc)),
+  );
+  expect(entry).toMatchObject({
+    href: "https://doi.org/10.11/demo",
+    source: "external",
+    grade: "S",
+    subjects: ["katabi"],
+    work: "rf-demo",
+    summary: "MIT 团队 开放研究数据。",
+  });
+  const [before] = timeline(
+    "wireless-sensing-frontier",
+    await markdownToJsonContent(
+      text.replace(/\[MIT 团队\]\([^)]+\)/, "MIT 团队"),
+    ),
+  );
+  expect(entry.id).toBe(before.id);
+});
