@@ -3,11 +3,10 @@ import { getGlobalStartContext } from "@tanstack/react-start";
 import { BookOpen, Rss, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { bySubject } from "@/features/research/subjects";
 import { type EventEntry, series } from "@/features/research/timeline";
 import { m } from "@/paraglide/messages";
 import { pageSize, RadarCards } from "./radar-cards";
-import { RadarTabs } from "./radar-hub";
+import { RadarTabs, subjectName } from "./radar-hub";
 
 export function Options({
   label,
@@ -193,7 +192,7 @@ export function RadarPage({
               to="/radar"
               search={{ subject: id }}
             >
-              {bySubject.get(id)?.name}
+              {subjectName(id)}
             </Link>
           ))}
         </div>

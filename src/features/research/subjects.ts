@@ -2,13 +2,13 @@
 export type Group = "institutions" | "labs" | "projects";
 export type Subject = {
   id: string;
-  group: Group;
+  group: Group | "topics";
   name: string;
   focus: string;
   aliases: string[];
   sources: string[];
 };
-function group(group: Group) {
+function group(group: Subject["group"]) {
   return (
     id: string,
     name: string,
@@ -27,6 +27,13 @@ function group(group: Group) {
 const org = group("institutions"),
   lab = group("labs"),
   project = group("projects");
+export const localEngines = [
+  "strata",
+  "llama-cpp",
+  "ollama",
+  "mlx-lm",
+  "ktransformers",
+];
 export const subjects = [
   project(
     "mmharness",
@@ -85,10 +92,10 @@ export const subjects = [
   ),
   org(
     "moonshot",
-    "Moonshot AI",
-    "Kimi · Long Context",
-    "moonshot.ai www.moonshot.ai kimi.com www.kimi.com github.com/moonshotai huggingface.co/moonshotai",
-    "Kimi|月之暗面",
+    "Kimi · Moonshot AI",
+    "Open Models · Long Context",
+    "moonshot.ai www.moonshot.ai moonshot.cn www.moonshot.cn platform.moonshot.cn platform.moonshot.ai kimi.com www.kimi.com platform.kimi.com github.com/moonshotai huggingface.co/moonshotai",
+    "Kimi|Moonshot AI|MoonshotAI|月之暗面",
   ),
   org(
     "zhipu",
@@ -245,6 +252,31 @@ export const subjects = [
     "github.com/ggml-org/llama.cpp github.com/ggerganov/llama.cpp",
   ),
   project(
+    "strata",
+    "Strata",
+    "Local Inference · MoE Offloading",
+    "github.com/Niko1221/Strata",
+  ),
+  project(
+    "ollama",
+    "Ollama",
+    "Local Inference · Serving",
+    "github.com/ollama/ollama ollama.com/blog docs.ollama.com",
+  ),
+  project(
+    "mlx-lm",
+    "MLX LM",
+    "Local Inference · Apple Silicon",
+    "github.com/ml-explore/mlx-lm",
+    "mlx-lm|mlx_lm",
+  ),
+  project(
+    "ktransformers",
+    "KTransformers",
+    "Local Inference · CPU/GPU",
+    "github.com/kvcache-ai/ktransformers",
+  ),
+  project(
     "tokenspeed",
     "TokenSpeed",
     "Inference Kernels",
@@ -375,4 +407,10 @@ export const subjects = [
     "github.com/deepseek-ai/deepgemm",
   ),
 ];
-export const bySubject = new Map(subjects.map((s) => [s.id, s]));
+// 聚合方向可关注和订阅，但不是发布机构或单个项目。
+export const localLLM = group("topics")(
+  "local-llm",
+  "大模型本地部署",
+  "Local LLMs · Quantization · Offloading",
+);
+export const bySubject = new Map([...subjects, localLLM].map((s) => [s.id, s]));

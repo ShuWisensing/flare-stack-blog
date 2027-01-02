@@ -22,7 +22,7 @@ const fields: [string, RegExp][] = [
   ["RFID", /rfid/i],
   ["ISAC", /isac|通感/i],
   ["Agent", /agent|智能体/i],
-  ["LLM", /大模型|\bllm|llama|qwen|deepseek|gpt/i],
+  ["LLM", /大模型|\bllm|llama|qwen|deepseek|gpt|\bkimi\b/i],
   ["Dataset", /数据集|dataset/i],
   ["Robotics", /robot|机器人|灵巧手|机械臂/i],
   ["Driving", /驾驶|行车|驾驶场景|driving/i],

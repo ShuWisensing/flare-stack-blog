@@ -1,4 +1,4 @@
-import { bySubject, subjects } from "./subjects";
+import { bySubject, localEngines, localLLM, subjects } from "./subjects";
 import type { EventEntry } from "./timeline";
 
 export type Tracking = {
@@ -27,7 +27,7 @@ const authors = new Map([
   ["https://arxiv.org/html/2506.04322", "chenshu-wu"],
 ]);
 const patterns = subjects.map((s) => {
-  for (const source of s.sources)
+  for (const source of s.sources.map((s) => s.toLowerCase()))
     direct.set(source, [s.id, ...(direct.get(source) ?? [])]);
   // 防止相似拼写、无关缩写或「兼容 OpenAI 接口」触发机构归属。
   const aliases = s.aliases
@@ -44,7 +44,36 @@ const patterns = subjects.map((s) => {
   };
 });
 export function mentions(text: string) {
-  return patterns.filter((p) => p.pattern.test(text)).map((p) => p.id);
+  return patterns
+    .filter(({ id, pattern }) => {
+      if (!pattern.test(text)) return false;
+      // Strata 也是其他论文的简称，仓库外须有对应的引擎或硬件语境。
+      return (
+        id !== "strata" ||
+        /推理|部署|显存|量化|卸载|运行大模型|GGUF|VRAM|offload|inference|Strata (Desktop|Terminal)/i.test(
+          text,
+        )
+      );
+    })
+    .map((p) => p.id);
+}
+// 仅有云端接入、硬件名或本地工具不说明在本机运行模型。
+function localDeployment(text: string, ids: string[]) {
+  if (
+    /本地(?:运行|部署|推理)?\s*(?:大模型|语言模型|LLM)|\blocal[- ](?:llms?|moe serving)\b/i.test(
+      text,
+    )
+  )
+    return true;
+  if (
+    /本地部署|本机推理|本地推理|本地运行|端侧推理|单卡部署/i.test(text) &&
+    /语言模型|大模型|LLM|Kimi|DeepSeek|Qwen|GGUF|MoE|Llama/i.test(text)
+  )
+    return true;
+  return (
+    ids.some((id) => localEngines.includes(id)) &&
+    !/Ollama Cloud|仅限云端|仅支持云端/i.test(text)
+  );
 }
 export function track(
   href: string,
@@ -82,6 +111,9 @@ export function track(
   const publishers = community ? [] : [...new Set(matches)];
   const author = authors.get(href);
   if (author) matches.push(author);
+  const kimi = /\bkimi[\s-]*(?:(?:发布|更新|上线)\s*)?k(\d+(?:\.\d+)*)/i.exec(
+    text,
+  );
   const stage =
     kind === "Paper"
       ? "paper"
@@ -89,10 +121,11 @@ export function track(
         ? "evaluation"
         : /数据集|dataset/i.test(title)
           ? "data"
-          : owner === "deepseek" && /更新|上线|发布|版本/.test(text)
+          : (owner === "deepseek" || (owner === "moonshot" && kimi)) &&
+              /更新|上线|发布|版本/.test(text)
             ? "model"
             : /适配|解码|内核|部署|推理支持|算子|量化|兼容/.test(title) ||
-                (["vllm", "sglang", "llama-cpp", "tokenspeed"].includes(
+                (["vllm", "sglang", "tokenspeed", ...localEngines].includes(
                   matches[0],
                 ) &&
                   /解码|推理支持|模型支持|增加支持|量化|算子|适配/.test(
@@ -132,11 +165,14 @@ export function track(
     /(?:deepseek[ -]?v|gpt[ -]|qwen[ -]?)(\d+(?:\.\d+)*)(?!\d)/i.exec(
       text.replace(/deepseek\s*更新\s*v/gi, "DeepSeek-V"),
     );
-  let work = family?.[0]
-    .toLowerCase()
-    .replace(/^deepseek[ -]?v/, "deepseek-v")
-    .replace(/^qwen[ -]?/, "qwen-")
-    .replaceAll(/[. ]/g, "-");
+  let work =
+    kimi && (!family || kimi.index < family.index)
+      ? "kimi-k" + kimi[1].replaceAll(".", "-")
+      : family?.[0]
+          .toLowerCase()
+          .replace(/^deepseek[ -]?v/, "deepseek-v")
+          .replace(/^qwen[ -]?/, "qwen-")
+          .replaceAll(/[. ]/g, "-");
   // 可见站内链接只指定关联与编辑级别；不能把第三方原文升级为官方来源。
   for (const link of links) {
     if (typeof link !== "string" || !link.startsWith("/radar?")) continue;
@@ -158,13 +194,16 @@ export function track(
       work = key;
     }
   }
+  const ids = [
+    ...new Set([...matches, ...(selected.length ? selected : related)]),
+  ];
+  if (!ids.includes(localLLM.id) && localDeployment(text, ids))
+    ids.push(localLLM.id);
   return {
     grade,
     publishers,
     ...(work ? { work } : {}),
-    subjects: [
-      ...new Set([...matches, ...(selected.length ? selected : related)]),
-    ],
+    subjects: ids,
     ...(owner ? { owner } : {}),
     source: community ? "community" : owner ? "primary" : "external",
     occurred,

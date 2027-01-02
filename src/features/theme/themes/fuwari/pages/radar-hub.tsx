@@ -6,7 +6,13 @@ import { toast } from "sonner";
 import type { publishedRadar } from "@/features/research/catalog";
 import { getRadarFn } from "@/features/research/catalog.api";
 import { watchShelf } from "@/features/research/reading";
-import { bySubject, type Group, subjects } from "@/features/research/subjects";
+import {
+  bySubject,
+  type Group,
+  localEngines,
+  localLLM,
+  subjects,
+} from "@/features/research/subjects";
 import { series } from "@/features/research/timeline";
 import type { RadarItem } from "@/features/research/tracking";
 import { m } from "@/paraglide/messages";
@@ -31,11 +37,19 @@ const featured = [
   "deepseek",
   "deepmind",
   "qwen",
+  "moonshot",
   "daqing-zhang",
+  localLLM.id,
+  "strata",
+  "llama-cpp",
   "vllm",
   "sglang",
 ];
 type RadarData = Awaited<ReturnType<typeof publishedRadar>>;
+
+export function subjectName(id: string) {
+  return id === localLLM.id ? m.watch_local() : bySubject.get(id)?.name;
+}
 
 export function RadarTabs({ current }: { current?: string }) {
   return (
@@ -82,23 +96,32 @@ function Directory({
   view,
   counts,
 }: {
-  view?: Group;
+  view?: Group | "topics";
   counts: RadarData["counts"];
 }) {
   const [query, setQuery] = useState("");
-  const matches = view
-    ? subjects.filter(
-        (s) =>
-          s.group === view &&
-          [...s.aliases, s.focus, s.id]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      )
-    : featured.map((id) => bySubject.get(id)!);
+  const matches =
+    view === "topics"
+      ? localEngines.map((id) => bySubject.get(id)!)
+      : view
+        ? subjects.filter(
+            (s) =>
+              s.group === view &&
+              [
+                ...s.aliases,
+                s.focus,
+                s.id,
+                localEngines.includes(s.id) ? localLLM.name : "",
+                s.id === "strata" ? "strara" : "",
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(query.trim().toLowerCase()),
+          )
+        : featured.map((id) => bySubject.get(id)!);
   return (
     <>
-      {view ? (
+      {view === "topics" ? null : view ? (
         <div className="study-filters">
           <label className="study-search">
             <Search size={16} />
@@ -114,7 +137,9 @@ function Directory({
       ) : (
         <h2 className="watch-heading">{m.watch_featured()}</h2>
       )}
-      <div className={view ? "watch-grid" : "watch-shortlist"}>
+      <div
+        className={view && view !== "topics" ? "watch-grid" : "watch-shortlist"}
+      >
         {matches.map((s) => (
           <Link
             key={s.id}
@@ -122,8 +147,8 @@ function Directory({
             search={{ subject: s.id }}
             className="watch-subject"
           >
-            <strong>{s.name}</strong>
-            {view && <span>{s.focus}</span>}
+            <strong>{subjectName(s.id)}</strong>
+            {view && view !== "topics" && <span>{s.focus}</span>}
             <small>{counts[s.id] ?? 0}</small>
           </Link>
         ))}
@@ -167,7 +192,7 @@ export function WatchList({
               </span>
               {item.subjects.map((id) => (
                 <Link to="/radar" key={id} search={{ subject: id }}>
-                  {bySubject.get(id)?.name}
+                  {subjectName(id)}
                 </Link>
               ))}
             </div>
@@ -212,6 +237,7 @@ export function RadarHub({
   period?: 7 | 30;
 }) {
   const active = subject ? bySubject.get(subject) : undefined;
+  const local = active?.group === "topics";
   const [filter, change] = useState("");
   const { items, latest, counts, notes } = data;
   const [ids, setIds] = useState<string[]>([]);
@@ -236,6 +262,8 @@ export function RadarHub({
     }
   }
   const shown = items.filter((row) => {
+    if (filter === "primary" && local) return row.source === "primary";
+    if (filter === "external" && local) return row.source !== "primary";
     if (filter === "primary" && subject)
       return row.publishers.includes(subject);
     if (filter === "external" && subject)
@@ -248,7 +276,7 @@ export function RadarHub({
     <section className="study-page watch" data-radar-version="1">
       <div className="study-kicker">Research Radar</div>
       <div className="study-row">
-        <h1>{active?.name ?? m.research_journal()}</h1>
+        <h1>{active ? subjectName(active.id) : m.research_journal()}</h1>
         {latest && (
           <span className="study-muted">
             {m.watch_coverage()} {latest}
@@ -256,11 +284,13 @@ export function RadarHub({
         )}
       </div>
       <p className="study-muted">
-        {active
-          ? groups[active.group]() + " · " + active.focus
-          : m.watch_lead()}
+        {!active
+          ? m.watch_lead()
+          : active.group === "topics"
+            ? m.watch_localLead()
+            : groups[active.group]() + " · " + active.focus}
       </p>
-      <RadarTabs current={active?.group ?? view} />
+      <RadarTabs current={local ? undefined : (active?.group ?? view)} />
       {active ? (
         <>
           <div className="study-actions">
@@ -279,7 +309,22 @@ export function RadarHub({
             >
               {m.study_feed()}
             </a>
+            {localEngines.includes(active.id) && (
+              <>
+                <a
+                  href={"https://" + active.sources[0] + "/releases"}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {m.watch_releases()} <ArrowUpRight size={15} />
+                </a>
+                <Link to="/radar" search={{ subject: localLLM.id }}>
+                  {m.watch_local()}
+                </Link>
+              </>
+            )}
           </div>
+          {local && <Directory view="topics" counts={counts} />}
           {notes.length > 0 && (
             <aside className="watch-notes">
               <h2>{m.watch_reading()}</h2>
@@ -319,7 +364,11 @@ export function RadarHub({
               ))}
             </select>
           </div>
-          <WatchList key={filter} items={shown} subject={active.id} />
+          <WatchList
+            key={filter}
+            items={shown}
+            subject={local ? undefined : active.id}
+          />
         </>
       ) : view === "following" ? (
         ready && <Following ids={ids} />
@@ -393,7 +442,7 @@ function Following({ ids }: { ids: string[] }) {
             to="/radar"
             search={{ subject: id }}
           >
-            {bySubject.get(id)?.name}
+            {subjectName(id)}
           </Link>
         ))}
       </div>

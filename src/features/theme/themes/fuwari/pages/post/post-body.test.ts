@@ -438,6 +438,111 @@ it("追踪对象区分官方原文、社区适配及回看日期，普通关键�
   ).toMatchObject({ subjects: [], source: "external" });
 });
 
+it("Strata 本地引擎的原始发布、第三方适配和同名智能体论文分别归类", () => {
+  const engine = dispatch(
+    "https://github.com/Niko1221/Strata/releases/tag/v0.2.4",
+    "Strata 0.2.4",
+    "增加 DeepSeek V4.1 Flash 推理支持。",
+    "Repo",
+  );
+  expect(engine).toMatchObject({
+    owner: "strata",
+    publishers: ["strata"],
+    stage: "integration",
+    subjects: ["strata", "deepseek", "local-llm"],
+  });
+  expect(
+    dispatch(
+      "https://example.org/guide",
+      "用 Strata 运行大模型",
+      "显存分层实测。",
+    ),
+  ).toMatchObject({ subjects: ["strata", "local-llm"], publishers: [] });
+  expect(
+    dispatch(
+      "https://arxiv.org/abs/2610.19386",
+      "STRATA: Self-Maintaining Structured Experience Graphs for Self-Evolving Language Agents",
+      "大模型智能体的经验记忆。",
+      "Paper",
+    ).subjects,
+  ).toEqual([]);
+});
+
+it("Kimi 同代模型发布和引擎适配使用同一成果编号，保留 Moonshot 来源和旧订阅", () => {
+  const model = dispatch(
+    "https://platform.kimi.com/docs/models",
+    "Kimi 发布 K2.5",
+    "开放多模态能力。",
+    "News",
+  );
+  expect(model).toMatchObject({
+    owner: "moonshot",
+    publishers: ["moonshot"],
+    work: "kimi-k2-5",
+    stage: "model",
+    topics: ["LLM"],
+  });
+  const integration = dispatch(
+    "https://github.com/sgl-project/sglang/releases/tag/v1",
+    "SGLang 支持 Kimi-K2.5 量化推理",
+    "新增低精度算子。",
+    "Repo",
+  );
+  expect(integration).toMatchObject({
+    subjects: ["sglang", "moonshot"],
+    publishers: ["sglang"],
+    work: "kimi-k2-5",
+    stage: "integration",
+  });
+  expect(
+    dispatch(
+      "https://github.com/MoonshotAI/kimi-code/releases/tag/v2",
+      "Kimi Code 2.3.2",
+      "更新工作区设置。",
+      "Repo",
+    ),
+  ).toMatchObject({ stage: "release", owner: "moonshot" });
+});
+
+it("本地部署只收引擎与明确的部署证据，普通云接入、工具和同名前缀不入选", () => {
+  for (const [repo, id] of [
+    ["ollama/ollama", "ollama"],
+    ["ml-explore/mlx-lm", "mlx-lm"],
+    ["kvcache-ai/ktransformers", "ktransformers"],
+    ["ggml-org/llama.cpp", "llama-cpp"],
+  ]) {
+    const x = dispatch(
+      "https://github.com/" + repo + "/releases/tag/v1",
+      "新版本",
+      "增加模型支持。",
+      "Repo",
+    );
+    expect(x).toMatchObject({
+      subjects: [id, "local-llm"],
+      publishers: [id],
+      stage: "integration",
+    });
+  }
+  expect(
+    dispatch(
+      "https://example.org/test",
+      "单卡本地部署 Kimi K2",
+      "测试量化模型的显存占用。",
+    ).subjects,
+  ).toEqual(["moonshot", "local-llm"]);
+  for (const title of [
+    "Kimi K3.1 接入云端 API",
+    "本地部署博客",
+    "Ollama Cloud 新增云模型",
+    "STRATA: Self-Maintaining Structured Experience Graphs",
+  ]) {
+    expect(
+      dispatch("https://github.com/Niko1221/Strata-docs", title, "更新说明。")
+        .subjects,
+    ).not.toContain("local-llm");
+  }
+});
+
 import { highlights } from "@/features/research/tracking";
 
 it("精选按成果和增量挑选，同一仓库的高频提交不挤走其他方向，回看不算本期新发布", () => {

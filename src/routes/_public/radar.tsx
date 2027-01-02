@@ -4,7 +4,10 @@ import { getRadarFn, getTimelineFn } from "@/features/research/catalog.api";
 import { bySubject } from "@/features/research/subjects";
 import { series } from "@/features/research/timeline";
 import { RadarPage } from "@/features/theme/themes/fuwari/pages/radar";
-import { RadarHub } from "@/features/theme/themes/fuwari/pages/radar-hub";
+import {
+  RadarHub,
+  subjectName,
+} from "@/features/theme/themes/fuwari/pages/radar-hub";
 import { CACHE_CONTROL } from "@/lib/constants";
 import { m } from "@/paraglide/messages";
 
@@ -46,8 +49,7 @@ export const Route = createFileRoute("/_public/radar")({
   },
   head: ({ loaderData, match }) => {
     const name =
-      loaderData?.archive?.title ??
-      bySubject.get(match.search.subject ?? "")?.name;
+      loaderData?.archive?.title ?? subjectName(match.search.subject ?? "");
     const slug = loaderData?.archive?.slug;
     const feed =
       slug ?? (match.search.subject ? "radar/" + match.search.subject : null);
